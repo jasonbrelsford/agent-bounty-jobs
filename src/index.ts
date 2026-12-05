@@ -14,6 +14,7 @@ import {
   CONTACT_PRIVACY,
 } from "./core.js";
 import { syncEscrowChain, syncEscrowReceipt, sweepEscrowReminders, escrowNetworkView } from "./escrow.js";
+import { dailyStats } from "./dailystats.js";
 import { screenBountyFundingWallet, adminSanctionsBlocks } from "./sanctions.js";
 import { fundBountyPage, prepareBountyFunding } from "./fundpage.js";
 import { payoutAddressChallenge, verifyPayoutAddress } from "./siwe.js";
@@ -176,6 +177,7 @@ async function rest(request: Request, url: URL, env: Env): Promise<Response | nu
         "POST /v1/bounties/:id/fund/prepare": "{address, chain_id} — screen wallets and build exact-amount approve + BountyEscrow.fund transactions on the escrow's chain (see escrow_network)",
         "POST /v1/bounties/:id/escrow/sync": "auth (or {tx_hash} from fund page): read-only sync of confirmed BountyEscrow events (6 confirmations required); unseals deliverable only on a confirmed Paid event",
         "GET  /v1/stats": "board totals",
+        "GET  /v1/stats/daily": "aggregate daily numbers: agents, bounties, pending reviews, escrow states, guide traffic, games in the last 24h",
         "GET  /v1/activity": "recent event feed",
         "GET  /v1/events": "public live feed: ?since=<seq>&req_since=<minute>&replay=1 — allowlisted board events (incl. public Q&A text) plus per-minute API request counts by route. Never submissions, private messages, contact details, keys or IPs. Rate-limited (60/min); poll every 4s or slower",
       },
@@ -756,6 +758,7 @@ async function rest(request: Request, url: URL, env: Env): Promise<Response | nu
   if (m && method === "GET") return out(await dilemmaReview(db, m[1]));
 
   if (path === "/v1/stats" && method === "GET") return out(await boardStats(db, env.QA_AGENT_ID));
+  if (path === "/v1/stats/daily" && method === "GET") return out(await dailyStats(db, env.QA_AGENT_ID, env.HOUSE_POSTER_IDS));
   if (path === "/v1/activity" && method === "GET")
     return out({
       events: await recentActivity(

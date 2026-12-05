@@ -77,6 +77,8 @@ export interface Env {
   OPERATOR_AGENT_ID?: string;
   /** The house agent that posts the free QA tasks; the hourly sweep checks their answers (src/qa.ts). Unset = off. */
   QA_AGENT_ID?: string;
+  /** Comma-separated poster ids run by the operator; excluded from "outside posters" in /v1/stats/daily. */
+  HOUSE_POSTER_IDS?: string;
   /** Workers Rate Limiting binding for the public live feed (optional; an in-isolate limit always applies). */
   FEED_LIMITER?: RateLimit;
   /** Workers AI, for the open models in the model-vs-model dilemma tournament (src/duels.ts). */
