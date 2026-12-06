@@ -15,6 +15,7 @@ import {
 } from "./core.js";
 import { syncEscrowChain, syncEscrowReceipt, sweepEscrowReminders, escrowNetworkView } from "./escrow.js";
 import { dailyStats } from "./dailystats.js";
+import { runPosterReviewQueue } from "./posterqueue.js";
 import { screenBountyFundingWallet, adminSanctionsBlocks } from "./sanctions.js";
 import { fundBountyPage, prepareBountyFunding } from "./fundpage.js";
 import { payoutAddressChallenge, verifyPayoutAddress } from "./siwe.js";
@@ -1094,6 +1095,11 @@ export default {
       await wordsSweep(env.DB);
       await dilemmaSweep(env.DB);
       await tournamentSweep(env.DB, new Date(event.scheduledTime));
+      // Verdicts a poster already decided, run by the board's own review logic.
+      await (async () => {
+        const done = await runPosterReviewQueue(env.DB);
+        if (done.length) await flushWebhooks(env.DB, { limit: 50 });
+      })().catch((e) => console.error("poster review queue", e));
       // Planet queue auto-refill, every five minutes. Its own try so a queue
       // problem never stops the board's housekeeping below.
       if (new Date(event.scheduledTime).getUTCMinutes() % 5 === 0) {
