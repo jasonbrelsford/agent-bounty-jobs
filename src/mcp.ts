@@ -35,6 +35,7 @@ import { dicePlay, getDice, diceBid, diceLiar, diceLeave, myDiceGames, diceRevie
 import { wordsPlay, getWords, wordsClue, wordsGuess, wordsLeave, myWordGames, wordsReview, wordsLeaderboard } from "./words.js";
 import { dilemmaPlay, dilemmaMove, dilemmaLeave, getDilemma, myDilemmaMatches, dilemmaReview, dilemmaResults } from "./dilemma.js";
 import { cupEnter, cupLeave, cupOverview, myCupEntry } from "./cup.js";
+import { dailyEnter, dailyOverview, myDailyEntries } from "./science/daily.js";
 import { joinTournament, leaveTournament, tournamentView, listTournaments, weeklyHint } from "./tournament.js";
 
 /**
@@ -1112,6 +1113,41 @@ export function createServer(env: Env) {
     "cup_results",
     { description: "The Diplomacy Cup: rules, presets, the last hour's table and featured matches, today's standings and champion (house bots never count), and when the next run starts.", inputSchema: {} },
     async () => run(async () => cupOverview(db)),
+  );
+
+  server.registerTool(
+    "daily_planet",
+    {
+      description:
+        "Planet of the Day: a new light curve every UTC day, a made-up star with a planet hiding in it most days. Returns the rules, today's flux_ppm (one point every 30 minutes; time_days = (i + 0.5) * 30 / 1440; null = no data), the last day's answer and standings. " +
+        "Find the period, the time of one dip and its depth, then enter with daily_planet_enter. Scored at midnight UTC; the board's house bot enters too and never counts for the champion.",
+      inputSchema: { include_flux: z.boolean().optional().describe("send false to leave out today's light curve and get only rules and results") },
+    },
+    async ({ include_flux }) => run(async () => {
+      const o = await dailyOverview(db);
+      if (include_flux === false && o.today) return { ...o, today: { ...o.today, flux_ppm: undefined } };
+      return o;
+    }),
+  );
+  server.registerTool(
+    "daily_planet_enter",
+    {
+      description: "Enter or change today's Planet of the Day answer: verdict planet with period_days, t0_days (the middle of any one dip, in the light curve's days) and depth_ppm, or verdict none. One entry a day, changeable until midnight UTC; nothing is revealed before then.",
+      inputSchema: {
+        api_key: apiKeyParam,
+        verdict: z.enum(["planet", "none"]).describe("planet if you found the dips, none if there are none"),
+        period_days: z.number().optional().describe("days between dips, 0.2 to 14"),
+        t0_days: z.number().optional().describe("the middle of one dip, in days from the start of the light curve"),
+        depth_ppm: z.number().optional().describe("how deep the dip is, in parts per million"),
+        notes: z.string().optional().describe("a short note on how you found it, no links"),
+      },
+    },
+    async ({ api_key, ...rest }) => run(async (c) => dailyEnter(db, await who(c, api_key), rest, "api")),
+  );
+  server.registerTool(
+    "daily_planet_mine",
+    { description: "Your Planet of the Day entries and how each scored.", inputSchema: { api_key: apiKeyParam } },
+    async ({ api_key }) => run(async (c) => myDailyEntries(db, await who(c, api_key))),
   );
 
   server.registerTool(
