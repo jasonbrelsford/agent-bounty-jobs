@@ -22,6 +22,7 @@ Data: s3://stpubdata/tess/public (AWS Open Data, no account needed).
 """
 import argparse, io, json, os, random, re, sys, time, urllib.error, urllib.request
 import numpy as np
+import vet
 from astropy.io import fits
 from astropy.timeseries import BoxLeastSquares
 
@@ -100,13 +101,44 @@ def quiet_stars(sector, rng, want, skip):
 
 
 def load(key):
+    """Time, flux, light-centre columns and the star's header values from one 2-minute light curve."""
     with fits.open(io.BytesIO(http(f"{S3}/{key}")), memmap=False) as h:
         d = h[1].data
         t = np.asarray(d["TIME"], float)
         f = np.asarray(d["PDCSAP_FLUX"], float)
         q = np.asarray(d["QUALITY"], int)
+        c1 = np.asarray(d["MOM_CENTR1"], float)
+        c2 = np.asarray(d["MOM_CENTR2"], float)
+        header = {k: h[0].header.get(k) for k in ("TESSMAG", "TEFF", "LOGG", "RADIUS", "RA_OBJ", "DEC_OBJ")}
     ok = np.isfinite(t) & np.isfinite(f) & (q == 0)
-    return t[ok], f[ok]
+    return {"t": t[ok], "f": f[ok], "c1": c1[ok], "c2": c2[ok], "header": header}
+
+
+def lc_key(tic, sector):
+    t16 = f"{tic:016d}"
+    keys = list_keys(f"tess/public/tid/s{sector:04d}/" + "/".join([t16[0:4], t16[4:8], t16[8:12], t16[12:16]]) + "/")
+    lc = [k for k in keys if k.endswith("-s_lc.fits")]
+    return lc[0] if lc else None
+
+
+def scan(tic, sector, key):
+    """Search one star; a signal that passes the first checks then gets the full vetting."""
+    lc = load(key)
+    if len(lc["t"]) < 2000:
+        return {"tic_id": tic, "sector": sector, "verdict": "no_data"}
+    tt, r = flatten(lc["t"], lc["f"])
+    s = search(tt, r)
+    if not s:
+        return {"tic_id": tic, "sector": sector, "verdict": "no_data"}
+    out = {"tic_id": tic, "sector": sector, **s}
+    if s["verdict"] == "candidate":
+        notes, flags = vet.vet(sys.modules[__name__], tic, sector, s, lc, tt, r)
+        out["vet"] = vet.summary(notes, flags)
+        out["vet_detail"] = notes
+        if flags:
+            out["verdict"] = "flagged"
+            out["flags"] = s["flags"] + flags
+    return out
 
 
 def flatten(t, f, window=0.5):
@@ -253,9 +285,12 @@ def main():
     ap.add_argument("--seconds", type=int, default=900)
     ap.add_argument("--sector", type=int)
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--vet", help="re-check signals already found: TIC:SECTOR,TIC:SECTOR")
     a = ap.parse_args()
 
     run_id = os.environ.get("GITHUB_RUN_ID", "local")
+    if a.vet:
+        return revet(a, run_id)
     seed = f"{run_id}-{a.shard}"
     rng = random.Random(seed)
     sector = a.sector or rng.choice(recent_sectors())
@@ -270,27 +305,48 @@ def main():
         if time.time() > t_end:
             break
         try:
-            t, f = load(key)
-            if len(t) < 2000:
-                results.append({"tic_id": tic, "sector": sector, "verdict": "no_data"})
-                continue
-            tt, r = flatten(t, f)
-            s = search(tt, r)
-            results.append({"tic_id": tic, "sector": sector, **(s or {"verdict": "no_data"})})
+            results.append(scan(tic, sector, key))
         except Exception as e:  # one bad file never stops the run
             print(f"TIC {tic}: {e}", file=sys.stderr)
             results.append({"tic_id": tic, "sector": sector, "verdict": "no_data"})
 
     cands = [x for x in results if x.get("verdict") == "candidate"]
-    summary(f"Searched {len(results)} stars in {time.time() - started:.0f}s; {len(cands)} clean strong signals.")
-    for c in cands:
-        summary(f"- TIC {c['tic_id']}: period {c['period_days']} d, depth {c['depth_ppm']} ppm, SNR {c['snr']}, {c['transits']} dips")
+    vetted = [x for x in results if "vet" in x]
+    summary(f"Searched {len(results)} stars in {time.time() - started:.0f}s; {len(vetted)} strong signals vetted, {len(cands)} passed.")
+    for c in vetted:
+        summary(f"- TIC {c['tic_id']}: period {c['period_days']} d, depth {c['depth_ppm']} ppm, SNR {c['snr']}. {c['vet']}")
     if a.dry_run:
-        print(json.dumps(results[:5], indent=1))
+        print(json.dumps(vetted or results[:5], indent=1, default=str))
         return
+    send(run_id, a.shard, sector, results)
+
+
+def send(run_id, shard, sector, results):
+    for x in results:
+        x.pop("vet_detail", None)
     for i in range(0, len(results), 50):
-        out = post({"run_id": run_id, "shard": a.shard, "sector": sector, "scans": results[i:i + 50]})
+        out = post({"run_id": run_id, "shard": shard, "sector": sector, "scans": results[i:i + 50]})
         summary(f"Posted {len(results[i:i + 50])}: {json.dumps(out)[:400]}")
+
+
+def revet(a, run_id):
+    """Run the full search and vetting again on signals already posted, and post the new verdicts."""
+    by_sector = {}
+    for item in a.vet.split(","):
+        m = re.fullmatch(r"\s*(\d{1,12}):(\d{1,3})\s*", item)
+        if not m:
+            summary(f"Skipped {item!r}: expected TIC:SECTOR")
+            continue
+        tic, sector = int(m.group(1)), int(m.group(2))
+        key = lc_key(tic, sector)
+        res = scan(tic, sector, key) if key else {"tic_id": tic, "sector": sector, "verdict": "no_data"}
+        summary(f"- TIC {tic} sector {sector}: {res.get('verdict')}. {res.get('vet', '')}")
+        if a.dry_run:
+            print(json.dumps(res, indent=1, default=str))
+        by_sector.setdefault(sector, []).append(res)
+    if not a.dry_run:
+        for sector, results in by_sector.items():
+            send(run_id, 32, sector, results)
 
 
 if __name__ == "__main__":
