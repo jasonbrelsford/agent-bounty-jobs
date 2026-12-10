@@ -56,3 +56,32 @@ test("the page and overview show the numbers", async () => {
   assert.match(html, /TIC 2/);
   assert.match(html, /not a planet/);
 });
+
+test("a vetted signal goes out as an open contest; a later vetting that rules it out closes the review", async () => {
+  const db = makeD1();
+  const vet = "Passed every automatic check. Checked: orbit 9.1 star radii out, body 2.3 Earth radii; other sectors: s80 880 ppm.";
+  const r = await recordSkyRun(db, { sector: 108, scans: [{ ...cand(42), vet }] }, claims, newStar, T0);
+  assert.equal(r.candidates.length, 1);
+  assert.ok(r.candidates[0].contest_id);
+  const con = await db.prepare("SELECT * FROM contests WHERE id = ?").bind(r.candidates[0].contest_id).first();
+  assert.equal(con.poster_id, SKY.agent_id);
+  assert.match(con.title, /TIC 42/);
+  assert.match(con.about, /orbit 9.1 star radii/);
+  assert.doesNotMatch(con.judging, /\$/);
+  const sub = await db.prepare("SELECT vet_notes FROM sci_submissions WHERE id = ?").bind(r.candidates[0].id).first();
+  assert.equal(sub.vet_notes, vet);
+
+  const out = "Ruled out: the orbit would sit at the star's surface <b>. Checked: orbit 1.12 star radii out.";
+  await recordSkyRun(db, { sector: 108, scans: [{ ...cand(42), verdict: "flagged", flags: ["orbit_too_close", "bogus"], vet: out }] }, { run_id: "999" }, newStar, T0);
+  const after = await db.prepare("SELECT status, result, review_note FROM sci_submissions WHERE id = ?").bind(r.candidates[0].id).first();
+  assert.equal(after.status, "dismissed");
+  assert.equal(after.result, "ruled_out");
+  assert.doesNotMatch(after.review_note, /</);
+  const scan = await db.prepare("SELECT verdict, flags, submission_id, contest_id FROM sky_scans WHERE tic_id = 42").first();
+  assert.equal(scan.verdict, "flagged");
+  assert.deepEqual(JSON.parse(scan.flags), ["orbit_too_close"]);
+  assert.equal(scan.submission_id, r.candidates[0].id);
+  assert.equal(scan.contest_id, r.candidates[0].contest_id);
+  const html = await (await skyPage(db)).text();
+  assert.match(html, /the orbit would sit at the star&#39;s surface|the orbit would sit at the star's surface/);
+});

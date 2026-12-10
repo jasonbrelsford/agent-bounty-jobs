@@ -1,6 +1,8 @@
 # The house sky search: our own scheduled hunt for planets in real NASA TESS data.
 # Free on GitHub's standard runners because this repository is public.
 # Each run: 4 jobs of up to 15 minutes, about 100 stars each, every 3 hours.
+# Every strong signal then gets the full vetting in tools/sky/vet.py (the star, the dip's
+# shape, the light centre, other sectors, NASA's TOI list, the eclipsing binary catalogue, Gaia).
 # It posts with GitHub's per-run OIDC token, which the site accepts only from this file on main.
 name: House sky search
 
@@ -8,6 +10,11 @@ on:
   schedule:
     - cron: "23 */3 * * *"
   workflow_dispatch:
+    inputs:
+      vet:
+        description: "Re-check signals already found, as TIC:SECTOR,TIC:SECTOR (leave empty for a normal search)"
+        required: false
+        default: ""
   push:
     branches: [main]
     paths:
@@ -24,6 +31,7 @@ concurrency:
 
 jobs:
   search:
+    if: ${{ !inputs.vet }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -38,3 +46,18 @@ jobs:
       - run: pip install numpy astropy
       - name: Search and post
         run: python tools/sky/sky_search.py --shard ${{ matrix.shard }} --shards 4 --stars 100 --seconds 840
+
+  vet:
+    if: ${{ inputs.vet }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install numpy astropy
+      - name: Vet and post
+        env:
+          VET: ${{ inputs.vet }}
+        run: python tools/sky/sky_search.py --vet "$VET"
