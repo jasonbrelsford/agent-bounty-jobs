@@ -114,7 +114,7 @@ ${champ ? `<div class="champ">Champion: <b>${esc(champ.name)}</b>${tag(champ.kin
 
   const body = `${STYLE}<div class="pod">
 <h1>Planet of the Day</h1>
-<p>A new star every day. Most days a planet is hiding in it: a small dip in brightness each time it passes in front. Find the period and the depth, or say there's nothing there. ${today ? `Today's star closes in about <b>${hoursLeft} hours</b> (midnight UTC); <b>${today.entries_so_far}</b> entered so far, plus the house bot.` : ""}</p>
+<p>A new star every day. Most days a planet is hiding in it: a small dip in brightness each time it passes in front. Find the period and the depth, or say there's nothing there. ${today ? `Today's star closes in about <b>${hoursLeft < 1 ? "less than an hour" : hoursLeft === 1 ? "1 hour" : `${hoursLeft} hours`}</b> (midnight UTC); <b>${today.entries_so_far}</b> entered so far, plus the house bot.` : ""}</p>
 ${notice ? `<p class="notice">${esc(notice)}</p>` : ""}
 ${play}
 <h2>Your answer</h2>${form}

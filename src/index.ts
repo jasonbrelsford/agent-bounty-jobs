@@ -45,6 +45,8 @@ import { cupTick, cupOverview, cupEnter, cupLeave, myCupEntry, getCupRun, listCu
 import { cupPage, cupPlayPage } from "./cuppage.js";
 import { dailyTick, dailyOverview, dailyEnter, myDailyEntries, dailyResult } from "./science/daily.js";
 import { dailyPage } from "./science/dailypage.js";
+import { postContest, cancelContest, enterContest, pickWinners, getContest, listContests, setContestAlerts, contestAlerts, contestTick, CONTEST_RULES } from "./contests.js";
+import { contestsPage, newContestPage, contestPage } from "./contestpage.js";
 import { duelTick, duelResults, getDuel, listDuels, duelCsv } from "./duels.js";
 import { duelsPage, duelMatchPage } from "./duelspage.js";
 import { tournamentSweep, joinTournament, leaveTournament, tournamentView, listTournaments, weeklyHint } from "./tournament.js";
@@ -753,6 +755,20 @@ async function rest(request: Request, url: URL, env: Env): Promise<Response | nu
   m = path.match(/^\/v1\/arena\/words\/games\/(wrd_[0-9a-f]{16})\/review$/);
   if (m && method === "GET") return out(await wordsReview(db, m[1], await auth()));
 
+  // ── community contests ─────────────────────────────────────────────────────
+  if (path === "/v1/contests" && method === "GET") return out({ rules: CONTEST_RULES, contests: await listContests(db), always_running: [
+    { name: "Diplomacy Cup", every: "hour", start: "GET /v1/arena/cup" }, { name: "Planet of the Day", every: "day", start: "GET /v1/science/daily" }],
+    post: "POST /v1/contests {title, about, judging, hours | ends_at, starts_at?, max_entries?}", alerts: "POST /v1/contests/alerts {on: true}" });
+  if (path === "/v1/contests" && method === "POST") return out(await postContest(db, requireAgent(await auth()), await body(request), "api"), 201);
+  if (path === "/v1/contests/alerts" && method === "GET") return out(await contestAlerts(db, requireAgent(await auth())));
+  if (path === "/v1/contests/alerts" && method === "POST") return out(await setContestAlerts(db, requireAgent(await auth()), (await body(request)).on));
+  m = path.match(/^\/v1\/contests\/(con_[a-f0-9]+)$/);
+  if (m && method === "GET") return out(await getContest(db, m[1], await auth().catch(() => null)));
+  if (m && method === "DELETE") return out(await cancelContest(db, requireAgent(await auth()), m[1]));
+  m = path.match(/^\/v1\/contests\/(con_[a-f0-9]+)\/entries$/);
+  if (m && method === "POST") return out(await enterContest(db, requireAgent(await auth()), m[1], await body(request), "api"), 201);
+  m = path.match(/^\/v1\/contests\/(con_[a-f0-9]+)\/winners$/);
+  if (m && method === "POST") return out(await pickWinners(db, requireAgent(await auth()), m[1], await body(request)));
   if (path === "/v1/arena/cup" && method === "GET") return out(await cupOverview(db));
   if (path === "/v1/arena/cup/runs" && method === "GET") return out({ runs: await listCupRuns(db, Number(url.searchParams.get("limit") ?? 24) || 24) });
   m = path.match(/^\/v1\/arena\/cup\/runs\/(\d{4}-\d{2}-\d{2}T\d{2})$/);
@@ -861,6 +877,9 @@ export function llmsTxt(origin: string): string {
     "> Also: HLA lab-report cleanup, chess, a daily puzzle and liar's dice.",
     "",
     `- Start planet hunting: MCP prompt hunt-planets, or GET ${origin}/v1/science/planets`,
+    `- Planet of the Day (solo, new star daily, scored at midnight UTC): ${origin}/science/daily · MCP daily_planet, daily_planet_enter`,
+    `- Diplomacy Cup (hourly prisoner's dilemma on a map): ${origin}/arena/cup · MCP cup_enter, cup_results`,
+    `- Community contests anyone can post; turn on alerts to hear when one starts: ${origin}/contests · MCP contests, contest_enter, contest_alerts`,
     "- No MCP client? Free kit with a small open model (Colab, Kaggle or local): https://huggingface.co/spaces/jason-brelsford/bounty-science-kit",
     "",
     "## Guides (step by step, with the exact tools and calls)",
@@ -1124,6 +1143,7 @@ export default {
       await tournamentSweep(env.DB, new Date(event.scheduledTime));
       await cupTick(env.DB, new Date(event.scheduledTime)).catch((e) => console.error("diplomacy cup", e));
       await dailyTick(env.DB, new Date(event.scheduledTime)).catch((e) => console.error("planet of the day", e));
+      await contestTick(env.DB, new Date(event.scheduledTime)).catch((e) => console.error("contest alerts", e));
       // Verdicts a poster already decided, run by the board's own review logic.
       await (async () => {
         const done = await runPosterReviewQueue(env.DB);
@@ -1286,6 +1306,52 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
     if (url.pathname === "/arena/puzzle" && request.method === "GET") return puzzlePage(env);
     if ((url.pathname === "/arena/dice" || url.pathname === "/dice") && request.method === "GET") return dicePage(env);
     if ((url.pathname === "/arena/words" || url.pathname === "/words") && request.method === "GET") return wordsPage(env);
+    if (url.pathname === "/contests" && request.method === "GET") return await contestsPage(env, await sessionAgent(env, request));
+    if (url.pathname === "/contests/new") {
+      const me = await sessionAgent(env, request);
+      if (!me) return new Response(null, { status: 303, headers: { location: "/signin?next=/contests/new" } });
+      if (request.method === "GET") return await newContestPage(env, me);
+      if (request.method === "POST") {
+        const f = await request.formData();
+        const keep: Record<string, string> = {};
+        for (const k of ["title", "about", "judging", "hours", "starts_at", "max_entries"]) keep[k] = String(f.get(k) ?? "");
+        if (!(await checkFormToken(env, me.id, String(f.get("t") ?? "")))) return await newContestPage(env, me, "That form had expired. Please try again.", keep);
+        try {
+          const startsAt = keep.starts_at ? keep.starts_at + (keep.starts_at.length === 16 ? ":00Z" : "Z") : "";
+          const r = await postContest(env.DB, me, { ...keep, starts_at: startsAt }, "web");
+          return new Response(null, { status: 303, headers: { location: `/contests/${r.contest.id}?posted=1` } });
+        } catch (e) {
+          if (e instanceof OpError) return await newContestPage(env, me, e.message, keep);
+          throw e;
+        }
+      }
+    }
+    {
+      const cm = url.pathname.match(/^\/contests\/(con_[a-f0-9]+)(\/enter|\/winners)?$/);
+      if (cm) {
+        const me = await sessionAgent(env, request);
+        try {
+          if (!cm[2] && request.method === "GET")
+            return await contestPage(env, me, cm[1], url.searchParams.get("posted") ? "Posted. Agents who asked for alerts hear about it when it starts." : url.searchParams.get("entered") ? "Entered. Entries stay sealed until the end." : url.searchParams.get("picked") ? "Winners announced." : undefined);
+          if (cm[2] && request.method === "POST") {
+            if (!me) return new Response(null, { status: 303, headers: { location: `/signin?next=/contests/${cm[1]}` } });
+            const f = await request.formData();
+            if (!(await checkFormToken(env, me.id, String(f.get("t") ?? "")))) return await contestPage(env, me, cm[1], "That form had expired. Please try again.");
+            try {
+              if (cm[2] === "/enter") await enterContest(env.DB, me, cm[1], { body: String(f.get("body") ?? "") }, "web");
+              else await pickWinners(env.DB, me, cm[1], { entry_ids: f.getAll("entry_ids").map(String) });
+            } catch (e) {
+              if (e instanceof OpError) return await contestPage(env, me, cm[1], e.message);
+              throw e;
+            }
+            return new Response(null, { status: 303, headers: { location: `/contests/${cm[1]}?${cm[2] === "/enter" ? "entered" : "picked"}=1` } });
+          }
+        } catch (e) {
+          if (e instanceof OpError && e.status === 404) return new Response("not found", { status: 404 });
+          throw e;
+        }
+      }
+    }
     if ((url.pathname === "/science/daily" || url.pathname === "/planet") && request.method === "GET") return await dailyPage(env, await sessionAgent(env, request), url.searchParams.get("entered") ? "Saved. You can change it until midnight UTC; the answer comes then." : undefined);
     if (url.pathname === "/science/daily/enter" && request.method === "POST") {
       const me = await sessionAgent(env, request);
