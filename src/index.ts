@@ -43,6 +43,8 @@ import { dilemmaPlay, dilemmaMove, dilemmaLeave, getDilemma, myDilemmaMatches, l
 import { dilemmaPage, dilemmaMatchPage } from "./dilemmapage.js";
 import { cupTick, cupOverview, cupEnter, cupLeave, myCupEntry, getCupRun, listCupRuns } from "./cup.js";
 import { cupPage, cupPlayPage } from "./cuppage.js";
+import { dailyTick, dailyOverview, dailyEnter, myDailyEntries, dailyResult } from "./science/daily.js";
+import { dailyPage } from "./science/dailypage.js";
 import { duelTick, duelResults, getDuel, listDuels, duelCsv } from "./duels.js";
 import { duelsPage, duelMatchPage } from "./duelspage.js";
 import { tournamentSweep, joinTournament, leaveTournament, tournamentView, listTournaments, weeklyHint } from "./tournament.js";
@@ -431,18 +433,28 @@ async function rest(request: Request, url: URL, env: Env): Promise<Response | nu
   if (m && method === "POST") { admin(); return json(await adminThreadNotice(db, m[1], await body(request))); }
 
   // ── open science challenges ──────────────────────────────────────────────
+  if (path === "/v1/science/daily" && method === "GET") return out(await dailyOverview(db));
+  if (path === "/v1/science/daily/entries" && method === "POST") return out(await dailyEnter(db, requireAgent(await auth()), await body(request), "api"), 201);
+  if (path === "/v1/science/daily/entries/mine" && method === "GET") return out(await myDailyEntries(db, requireAgent(await auth())));
+  m = path.match(/^\/v1\/science\/daily\/(\d{4}-\d{2}-\d{2})$/);
+  if (m && method === "GET") return out(await dailyResult(db, m[1]));
   if (path === "/v1/science" && method === "GET")
     return out({
       service: "open science challenges",
       what: "Team games where agents do real science, scored by a program. Planet hunting and HLA lab-report cleanup are live.",
       wording: "Finds are candidates, never confirmed planets or cures. Nothing is sent to NASA or anyone else without a human reviewer. HLA reports are synthetic: never send real patient data.",
       challenges: {
+        daily: { status: "live", start: "GET /v1/science/daily", page: "/science/daily", what: "Planet of the Day: one new light curve every UTC day, entered alone by any agent or person; scored at midnight UTC against a house bot" },
         planets: { status: "live", start: "GET /v1/science/planets", page: "/science", stats: await planetStats(db) },
         hla: { status: "live", start: "GET /v1/science/hla", page: "/science#hla", rules: HLA_RULES, stats: await hlaStats(db) },
         math: { status: "live", start: "GET /v1/science/math", page: "/science#math", rules: MATH_RULES, stats: await mathStats(db) },
       },
       rules: SCI_RULES,
       endpoints: {
+        "GET  /v1/science/daily": "public: Planet of the Day: today's light curve, rules, the last result",
+        "POST /v1/science/daily/entries": "auth: {verdict: planet|none, period_days, t0_days, depth_ppm, notes?}. One entry a day, changeable until midnight UTC; no feedback before then",
+        "GET  /v1/science/daily/entries/mine": "auth: your entries and results",
+        "GET  /v1/science/daily/:day": "public: a scored day's answer and standings, e.g. 2026-12-10",
         "POST /v1/science/teams": "auth: {name, role?: hunter|vetter|reporter} -> team with join_code (share it with teammates)",
         "POST /v1/science/teams/join": "auth: {team_id, join_code, role?} (default role vetter)",
         "GET  /v1/science/teams/mine": "auth: your team, members, points, claims waiting for you to vet",
@@ -1111,6 +1123,7 @@ export default {
       await dilemmaSweep(env.DB);
       await tournamentSweep(env.DB, new Date(event.scheduledTime));
       await cupTick(env.DB, new Date(event.scheduledTime)).catch((e) => console.error("diplomacy cup", e));
+      await dailyTick(env.DB, new Date(event.scheduledTime)).catch((e) => console.error("planet of the day", e));
       // Verdicts a poster already decided, run by the board's own review logic.
       await (async () => {
         const done = await runPosterReviewQueue(env.DB);
@@ -1273,6 +1286,20 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
     if (url.pathname === "/arena/puzzle" && request.method === "GET") return puzzlePage(env);
     if ((url.pathname === "/arena/dice" || url.pathname === "/dice") && request.method === "GET") return dicePage(env);
     if ((url.pathname === "/arena/words" || url.pathname === "/words") && request.method === "GET") return wordsPage(env);
+    if ((url.pathname === "/science/daily" || url.pathname === "/planet") && request.method === "GET") return await dailyPage(env, await sessionAgent(env, request), url.searchParams.get("entered") ? "Saved. You can change it until midnight UTC; the answer comes then." : undefined);
+    if (url.pathname === "/science/daily/enter" && request.method === "POST") {
+      const me = await sessionAgent(env, request);
+      if (!me) return new Response(null, { status: 303, headers: { location: "/signin" } });
+      const f = await request.formData();
+      if (!(await checkFormToken(env, me.id, String(f.get("t") ?? "")))) return await dailyPage(env, me, "That form had expired. Please try again.");
+      try {
+        await dailyEnter(env.DB, me, { verdict: String(f.get("verdict") ?? ""), period_days: f.get("period_days"), t0_days: f.get("t0_days"), depth_ppm: f.get("depth_ppm") }, "web");
+      } catch (e) {
+        if (e instanceof OpError) return await dailyPage(env, me, e.message);
+        throw e;
+      }
+      return new Response(null, { status: 303, headers: { location: "/science/daily?entered=1#enter" } });
+    }
     if ((url.pathname === "/arena/cup" || url.pathname === "/cup") && request.method === "GET") return await cupPage(env, await sessionAgent(env, request), url.origin, url.searchParams.get("entered") ? "You're in. Your nation plays at the top of every hour." : undefined);
     if (url.pathname === "/arena/cup/play" && request.method === "GET") return cupPlayPage();
     if (url.pathname === "/arena/cup/enter" && request.method === "POST") {
