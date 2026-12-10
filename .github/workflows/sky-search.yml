@@ -1,0 +1,40 @@
+# The house sky search: our own scheduled hunt for planets in real NASA TESS data.
+# Free on GitHub's standard runners because this repository is public.
+# Each run: 4 jobs of up to 15 minutes, about 100 stars each, every 3 hours.
+# It posts with GitHub's per-run OIDC token, which the site accepts only from this file on main.
+name: House sky search
+
+on:
+  schedule:
+    - cron: "23 */3 * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "tools/sky/**"
+      - ".github/workflows/sky-search.yml"
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: house-sky-search
+  cancel-in-progress: false
+
+jobs:
+  search:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install numpy astropy
+      - name: Search and post
+        run: python tools/sky/sky_search.py --shard ${{ matrix.shard }} --shards 4 --stars 100 --seconds 840
