@@ -23,7 +23,7 @@ export const HOUSE_SOLVER = {
 } as const;
 
 type Jwk = JsonWebKey & { kid?: string };
-type Claims = { iss?: string; aud?: string | string[]; exp?: number; nbf?: number; iat?: number; repository?: string; ref?: string; job_workflow_ref?: string; event_name?: string; run_id?: string };
+export type Claims = { iss?: string; aud?: string | string[]; exp?: number; nbf?: number; iat?: number; repository?: string; ref?: string; job_workflow_ref?: string; event_name?: string; run_id?: string };
 
 const b64url = (s: string) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(s.length / 4) * 4, "=")), (c) => c.charCodeAt(0));
 const part = <T>(s: string): T => JSON.parse(new TextDecoder().decode(b64url(s))) as T;
@@ -39,7 +39,7 @@ async function githubKeys(fetcher: typeof fetch, fresh = false): Promise<Jwk[]> 
 }
 
 /** Checks a GitHub Actions OIDC token and that it came from our own math-solver workflow on main. */
-export async function verifyHouseSolverToken(token: string, fetcher: typeof fetch = fetch, now = Date.now()): Promise<Claims> {
+export async function verifyHouseSolverToken(token: string, fetcher: typeof fetch = fetch, now = Date.now(), workflow: string = HOUSE_SOLVER.workflow): Promise<Claims> {
   const bits = token.split(".");
   if (bits.length !== 3) throw new OpError(401, "house solver token required");
   const header = part<{ alg?: string; kid?: string }>(bits[0]);
@@ -56,8 +56,8 @@ export async function verifyHouseSolverToken(token: string, fetcher: typeof fetc
   if (c.iss !== HOUSE_SOLVER.issuer) throw new OpError(401, "wrong issuer");
   if (!aud.includes(HOUSE_SOLVER.audience)) throw new OpError(401, "wrong audience");
   if (!c.exp || c.exp < t - 30 || (c.nbf && c.nbf > t + 30)) throw new OpError(401, "token expired");
-  if (c.repository !== HOUSE_SOLVER.repository || c.ref !== "refs/heads/main" || c.job_workflow_ref !== HOUSE_SOLVER.workflow)
-    throw new OpError(403, "only this repository's math-solver workflow on main can post as the house solver");
+  if (c.repository !== HOUSE_SOLVER.repository || c.ref !== "refs/heads/main" || c.job_workflow_ref !== workflow)
+    throw new OpError(403, `only this repository's ${workflow.split("/").pop()?.split("@")[0]} workflow on main can post here`);
   return c;
 }
 

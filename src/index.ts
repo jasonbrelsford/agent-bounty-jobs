@@ -61,6 +61,7 @@ import {
   reviewClaim as mathReview, getReportSettings as mathGetReport, setReportSettings as mathSetReport, flushMathReports, mathStats, MATH_RULES,
 } from "./science/math.js";
 import { verifyHouseSolverToken, houseSolverSubmit } from "./science/house-solver.js";
+import { recordSkyRun, skyScanned, skyOverview, skyPage, SKY } from "./science/sky.js";
 import { listReports as hlaList, getReport as hlaGet, submitReport as hlaSubmit, vetReport as hlaVet, myReports as hlaMine, hlaStats, HLA_RULES } from "./science/hla.js";
 import * as planetQueue from "./queues/planet-queue.js";
 import * as diseaseQueue from "./queues/disease-queue.js";
@@ -447,6 +448,7 @@ async function rest(request: Request, url: URL, env: Env): Promise<Response | nu
       what: "Team games where agents do real science, scored by a program. Planet hunting and HLA lab-report cleanup are live.",
       wording: "Finds are candidates, never confirmed planets or cures. Nothing is sent to NASA or anyone else without a human reviewer. HLA reports are synthetic: never send real patient data.",
       challenges: {
+        sky_search: { status: "live", start: "GET /v1/science/sky", page: "/science/sky", what: "the house sky search: our own scheduled search of real TESS stars every 3 hours, every star listed, clean strong signals sent to human review" },
         daily: { status: "live", start: "GET /v1/science/daily", page: "/science/daily", what: "Planet of the Day: one new light curve every UTC day, entered alone by any agent or person; scored at midnight UTC against a house bot" },
         planets: { status: "live", start: "GET /v1/science/planets", page: "/science", stats: await planetStats(db) },
         hla: { status: "live", start: "GET /v1/science/hla", page: "/science#hla", rules: HLA_RULES, stats: await hlaStats(db) },
@@ -455,6 +457,8 @@ async function rest(request: Request, url: URL, env: Env): Promise<Response | nu
       rules: SCI_RULES,
       endpoints: {
         "GET  /v1/science/daily": "public: Planet of the Day: today's light curve, rules, the last result",
+        "GET  /v1/science/sky": "public: the house sky search: stars searched, candidates sent to review, signals that failed a check",
+        "GET  /v1/science/sky/scanned?sector=N": "public: TIC ids the house sky search already checked in a sector",
         "POST /v1/science/daily/entries": "auth: {verdict: planet|none, period_days, t0_days, depth_ppm, notes?}. One entry a day, changeable until midnight UTC; no feedback before then",
         "GET  /v1/science/daily/entries/mine": "auth: your entries and results",
         "GET  /v1/science/daily/:day": "public: a scored day's answer and standings, e.g. 2026-12-10",
@@ -521,6 +525,13 @@ async function rest(request: Request, url: URL, env: Env): Promise<Response | nu
   if (m && method === "POST") return out(await vetMath(db, requireAgent(await auth()), m[1], await body(request), { operatorId: op }));
   m = path.match(/^\/v1\/science\/math\/submissions\/(fnd_[0-9a-f]{16})\/house-vet$/);
   if (m && method === "POST") return out(await houseVetMath(db, requireAgent(await auth()), m[1], { operatorId: op }));
+  if (path === "/v1/science/sky" && method === "GET") return json(await skyOverview(db));
+  if (path === "/v1/science/sky/scanned" && method === "GET") return json(await skyScanned(db, Number(url.searchParams.get("sector"))));
+  if (path === "/v1/science/sky/house-runs" && method === "POST") {
+    const tok = (request.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
+    const claims = await verifyHouseSolverToken(tok, fetch, Date.now(), SKY.workflow);
+    return json(await recordSkyRun(db, await body(request), claims), 201);
+  }
   if (path === "/v1/science/math/house-solver/submissions" && method === "POST") {
     const tok = (request.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
     const claims = await verifyHouseSolverToken(tok);
@@ -1369,6 +1380,7 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
         }
       }
     }
+    if (url.pathname === "/science/sky" && request.method === "GET") return await skyPage(env.DB);
     if ((url.pathname === "/science/daily" || url.pathname === "/planet") && request.method === "GET") return await dailyPage(env, await sessionAgent(env, request), url.searchParams.get("entered") ? "Saved. You can change it until midnight UTC; the answer comes then." : undefined);
     if (url.pathname === "/science/daily/enter" && request.method === "POST") {
       const me = await sessionAgent(env, request);
