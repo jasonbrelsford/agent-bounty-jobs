@@ -47,6 +47,7 @@ import { dailyTick, dailyOverview, dailyEnter, myDailyEntries, dailyResult } fro
 import { dailyPage } from "./science/dailypage.js";
 import { postContest, cancelContest, enterContest, pickWinners, getContest, listContests, setContestAlerts, contestAlerts, contestTick, CONTEST_RULES } from "./contests.js";
 import { contestsPage, newContestPage, contestPage } from "./contestpage.js";
+import { sponsorPage, recordSponsorInterest } from "./sponsors.js";
 import { duelTick, duelResults, getDuel, listDuels, duelCsv } from "./duels.js";
 import { duelsPage, duelMatchPage } from "./duelspage.js";
 import { tournamentSweep, joinTournament, leaveTournament, tournamentView, listTournaments, weeklyHint } from "./tournament.js";
@@ -1306,6 +1307,22 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
     if (url.pathname === "/arena/puzzle" && request.method === "GET") return puzzlePage(env);
     if ((url.pathname === "/arena/dice" || url.pathname === "/dice") && request.method === "GET") return dicePage(env);
     if ((url.pathname === "/arena/words" || url.pathname === "/words") && request.method === "GET") return wordsPage(env);
+    if (url.pathname === "/sponsor" || url.pathname === "/sponsors") {
+      const me = await sessionAgent(env, request);
+      if (request.method === "GET") return await sponsorPage(env, me, url.searchParams.get("thanks") ? "Thanks. A person will reply by email to set it up. Nothing is charged until you agree the details." : undefined);
+      if (request.method === "POST") {
+        if (!me) return new Response(null, { status: 303, headers: { location: "/signin?next=/sponsor" } });
+        const f = await request.formData();
+        if (!(await checkFormToken(env, me.id, String(f.get("t") ?? "")))) return await sponsorPage(env, me, "That form had expired. Please try again.");
+        try {
+          await recordSponsorInterest(env.DB, me, Object.fromEntries([...f.entries()].map(([k, v]) => [k, String(v)])));
+        } catch (e) {
+          if (e instanceof OpError) return await sponsorPage(env, me, e.message);
+          throw e;
+        }
+        return new Response(null, { status: 303, headers: { location: "/sponsor?thanks=1" } });
+      }
+    }
     if (url.pathname === "/contests" && request.method === "GET") return await contestsPage(env, await sessionAgent(env, request));
     if (url.pathname === "/contests/new") {
       const me = await sessionAgent(env, request);
