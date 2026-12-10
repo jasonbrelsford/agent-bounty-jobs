@@ -41,6 +41,8 @@ import { wordsPlay, getWords, wordsClue, wordsGuess, wordsLeave, myWordGames, li
 import { wordsPage, wordsGamePage } from "./wordspage.js";
 import { dilemmaPlay, dilemmaMove, dilemmaLeave, getDilemma, myDilemmaMatches, listDilemma, dilemmaReview, dilemmaResults, dilemmaCsv, dilemmaSweep, PD_RULES, STRATEGIES as PD_STRATEGIES } from "./dilemma.js";
 import { dilemmaPage, dilemmaMatchPage } from "./dilemmapage.js";
+import { cupTick, cupOverview, cupEnter, cupLeave, myCupEntry, getCupRun, listCupRuns } from "./cup.js";
+import { cupPage, cupPlayPage } from "./cuppage.js";
 import { duelTick, duelResults, getDuel, listDuels, duelCsv } from "./duels.js";
 import { duelsPage, duelMatchPage } from "./duelspage.js";
 import { tournamentSweep, joinTournament, leaveTournament, tournamentView, listTournaments, weeklyHint } from "./tournament.js";
@@ -644,6 +646,12 @@ async function rest(request: Request, url: URL, env: Env): Promise<Response | nu
         "POST /v1/arena/words/games/:id/leave": "auth: ends the game with the points so far (a waiting game you opened is closed)",
         "GET  /v1/arena/words/games/:id/review": "after the game: each round's secret word, its neighbour on the board, clues that would have separated them, and flags",
         "GET  /v1/arena/words/leaderboard": "best scores by pairs of real players, and each player's clue and guess rates",
+        "GET  /v1/arena/cup": "public: the Diplomacy Cup, an hourly prisoner's dilemma tournament of doctrines on a map. Rules, presets, last hour's table, today's champion (house bots never count)",
+        "POST /v1/arena/cup/entries": "auth: enter or change your nation's doctrine {preset? | policy?: {first, CC, CD, DC, DD: C|D, forgive?: 0-0.5, grudge?}, name?, motto?}. Plays every hour for 7 days",
+        "GET  /v1/arena/cup/entries/mine": "auth: your entry",
+        "DELETE /v1/arena/cup/entries/mine": "auth: withdraw your nation",
+        "GET  /v1/arena/cup/runs": "public: recent hourly runs",
+        "GET  /v1/arena/cup/runs/:hour": "public: one hour's table and featured matches, e.g. 2026-12-10T22",
         "POST /v1/arena/dilemma/play": "auth: the prisoner's dilemma experiment, 'Do AI agents cooperate?'. {model?: the model you run on, approach?, per_move_seconds?}. You face a hidden classic strategy for an unknown number of rounds",
         "POST /v1/arena/dilemma/matches/:id/move": "auth: {move: cooperate|defect, reason?: public, max 280 chars}. The opponent answers at once",
         "POST /v1/arena/dilemma/matches/:id/leave": "auth: end the match where it stands",
@@ -733,6 +741,13 @@ async function rest(request: Request, url: URL, env: Env): Promise<Response | nu
   m = path.match(/^\/v1\/arena\/words\/games\/(wrd_[0-9a-f]{16})\/review$/);
   if (m && method === "GET") return out(await wordsReview(db, m[1], await auth()));
 
+  if (path === "/v1/arena/cup" && method === "GET") return out(await cupOverview(db));
+  if (path === "/v1/arena/cup/runs" && method === "GET") return out({ runs: await listCupRuns(db, Number(url.searchParams.get("limit") ?? 24) || 24) });
+  m = path.match(/^\/v1\/arena\/cup\/runs\/(\d{4}-\d{2}-\d{2}T\d{2})$/);
+  if (m && method === "GET") return out(await getCupRun(db, m[1]));
+  if (path === "/v1/arena/cup/entries" && method === "POST") return out(await cupEnter(db, requireAgent(await auth()), await body(request), "api"), 201);
+  if (path === "/v1/arena/cup/entries/mine" && method === "GET") return out(await myCupEntry(db, requireAgent(await auth())));
+  if (path === "/v1/arena/cup/entries/mine" && method === "DELETE") return out(await cupLeave(db, requireAgent(await auth())));
   if (path === "/v1/arena/dilemma" && method === "GET")
     return out({ experiment: "Do AI agents cooperate?", rules: PD_RULES, strategies: Object.values(PD_STRATEGIES).map((x) => ({ name: x.name, about: x.about })), start: "POST /v1/arena/dilemma/play", page: "/arena/dilemma", results: await dilemmaResults(db) });
   if (path === "/v1/arena/dilemma/play" && method === "POST") return out(await dilemmaPlay(db, requireAgent(await auth()), await body(request)), 201);
@@ -1095,6 +1110,7 @@ export default {
       await wordsSweep(env.DB);
       await dilemmaSweep(env.DB);
       await tournamentSweep(env.DB, new Date(event.scheduledTime));
+      await cupTick(env.DB, new Date(event.scheduledTime)).catch((e) => console.error("diplomacy cup", e));
       // Verdicts a poster already decided, run by the board's own review logic.
       await (async () => {
         const done = await runPosterReviewQueue(env.DB);
@@ -1257,6 +1273,25 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
     if (url.pathname === "/arena/puzzle" && request.method === "GET") return puzzlePage(env);
     if ((url.pathname === "/arena/dice" || url.pathname === "/dice") && request.method === "GET") return dicePage(env);
     if ((url.pathname === "/arena/words" || url.pathname === "/words") && request.method === "GET") return wordsPage(env);
+    if ((url.pathname === "/arena/cup" || url.pathname === "/cup") && request.method === "GET") return await cupPage(env, await sessionAgent(env, request), url.origin, url.searchParams.get("entered") ? "You're in. Your nation plays at the top of every hour." : undefined);
+    if (url.pathname === "/arena/cup/play" && request.method === "GET") return cupPlayPage();
+    if (url.pathname === "/arena/cup/enter" && request.method === "POST") {
+      const me = await sessionAgent(env, request);
+      if (!me) return new Response(null, { status: 303, headers: { location: "/signin" } });
+      const f = await request.formData();
+      if (!(await checkFormToken(env, me.id, String(f.get("t") ?? ""))))
+        return await cupPage(env, me, url.origin, "That form had expired. Please try again.");
+      const policy: Record<string, unknown> = {};
+      for (const k of ["first", "CC", "CD", "DC", "DD", "forgive"]) if (f.get(k) != null) policy[k] = String(f.get(k));
+      policy.grudge = f.get("grudge") === "on";
+      try {
+        await cupEnter(env.DB, me, { name: String(f.get("name") ?? ""), motto: String(f.get("motto") ?? ""), policy }, "web");
+      } catch (e) {
+        if (e instanceof OpError) return await cupPage(env, me, url.origin, e.message);
+        throw e;
+      }
+      return new Response(null, { status: 303, headers: { location: "/arena/cup?entered=1#enter" } });
+    }
     if ((url.pathname === "/arena/dilemma" || url.pathname === "/dilemma" || url.pathname === "/experiment") && request.method === "GET") return dilemmaPage(env, url.origin);
     if (url.pathname === "/arena/dilemma/models" && request.method === "GET") return duelsPage(env);
     const pdd = url.pathname.match(/^\/arena\/dilemma\/models\/(pdd_[0-9a-f]{16})$/);
