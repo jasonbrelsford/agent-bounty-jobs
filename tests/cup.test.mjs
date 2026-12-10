@@ -1,6 +1,7 @@
 // The Diplomacy Cup: the hourly prisoner's dilemma tournament of doctrines.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { CUP_MAP } from "../.test-build/cupmap.js";
 import { makeD1 } from "./d1shim.mjs";
 import { registerAgent, authByKey } from "../.test-build/core.js";
 import {
@@ -10,10 +11,18 @@ import { cupPage, cupPlayPage } from "../.test-build/cuppage.js";
 
 const agent = async (db, name) => authByKey(db, (await registerAgent(db, name, {})).api_key);
 
-test("the map has a distinct nation for every possible player", () => {
-  assert.ok(NATIONS.length >= CUP.max_entries + housePlayers().length);
+test("the map is the real Middle East, with a house bot on every country", () => {
+  for (const name of ["Iran", "Israel", "Palestine", "Saudi Arabia", "Qatar", "Kuwait", "United Arab Emirates", "Oman", "Iraq", "Syria", "Egypt", "Turkey", "Pakistan", "India"])
+    assert.ok(NATIONS.some((n) => n.name === name), name);
+  assert.ok(!NATIONS.some((n) => n.name === "United States of America" || n.name === "Mongolia"));
   assert.equal(new Set(NATIONS.map((n) => n.name)).size, NATIONS.length);
-  for (const n of NATIONS) assert.ok(n.x > 0 && n.x < 1000 && n.y > 0 && n.y < 500, JSON.stringify(n));
+  for (const n of NATIONS) assert.ok(n.x > 0 && n.x < CUP_MAP.w && n.y > 0 && n.y < CUP_MAP.h, JSON.stringify(n));
+  for (const n of CUP_MAP.nations) assert.ok(CUP_MAP.countries.some((c) => c.name === n.name && c.playable), n.name);
+  assert.ok(CUP_MAP.carriers.length >= 1);
+  const house = housePlayers();
+  assert.equal(house.length, NATIONS.length);
+  assert.deepEqual(house.map((p) => p.nation), NATIONS.map((_, i) => i));
+  assert.equal(new Set(house.map((p) => p.key)).size, house.length);
 });
 
 test("a policy can come from a preset, a full policy, or a preset with changes; bad input is refused", () => {
@@ -29,7 +38,7 @@ test("a policy can come from a preset, a full policy, or a preset with changes; 
 
 test("a match is reproducible from its seed and tit for tat never loses to always defect by much", () => {
   const [tft] = housePlayers();
-  const alld = housePlayers().find((p) => p.key === "house:always_defect");
+  const alld = housePlayers().find((p) => p.strategy === "always_defect");
   const a = playMatch(tft, alld, "seed-1", 0), b = playMatch(tft, alld, "seed-1", 0);
   assert.deepEqual(a, b);
   assert.equal(a.moves[0], "CD");
@@ -72,7 +81,7 @@ test("entrants join the next run; house bots never become the day's champion", a
   const person = day.table.find((t) => t.name === "Diplomat");
   assert.equal(person.kind, "person");
   const ov = await cupOverview(db, new Date("2026-12-11T03:30:00Z"));
-  assert.equal(ov.latest.players, housePlayers().length + 2);
+  assert.equal(ov.latest.players, housePlayers().length);
   assert.equal(ov.latest.entrants, 2);
   assert.ok(ov.latest.standings.some((s) => s.kind === "house" && s.name.startsWith("House · ")));
 });
@@ -104,13 +113,19 @@ test("expired entries stop playing", async () => {
   assert.equal(r.entrants, 0);
 });
 
-test("field order gives every entrant its own nation", () => {
+test("entrants take countries from house bots, then share once every country is taken", () => {
   const rows = Array.from({ length: CUP.max_entries }, (_, i) => ({
     agent_id: `agt_${String(i).padStart(16, "0")}`, name: `n${i}`, motto: null, policy: JSON.stringify(PRESETS.tit_for_tat.policy),
     source: "api", created_at: "2026-12-10T00:00:00Z", updated_at: "", expires_at: "2099-01-01T00:00:00Z",
   }));
   const field = fieldOf(rows);
-  assert.equal(new Set(field.map((p) => p.nation)).size, field.length);
+  const entrants = field.filter((p) => p.kind !== "house");
+  assert.equal(entrants.length, CUP.max_entries);
+  assert.equal(field.filter((p) => p.kind === "house").length, 0);
+  assert.equal(new Set(entrants.slice(0, NATIONS.length).map((p) => p.nation)).size, NATIONS.length);
+  const few = fieldOf(rows.slice(0, 3));
+  assert.equal(few.length, NATIONS.length);
+  assert.equal(new Set(few.map((p) => p.nation)).size, NATIONS.length);
   const { standings } = runTournament(field.slice(0, 12), "2026-12-10T22");
   assert.equal(standings[0].rank, 1);
 });
@@ -127,5 +142,8 @@ test("the pages render, with entrant text escaped", async () => {
   assert.match(html, /House bot/);
   assert.doesNotMatch(html.split('id="cup-data">')[1].split("</script>")[0], /</);
   const play = await cupPlayPage().text();
-  assert.match(play, /Play a nation/);
+  assert.match(play, /Play a country/);
+  assert.match(play, /Fictional scenario, not a forecast/);
+  assert.match(html, /Fictional scenario, not a forecast/);
+  assert.match(html, /US carrier group/);
 });

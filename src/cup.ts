@@ -1,5 +1,6 @@
 import { type Agent, OpError, nowIso } from "./core.js";
 import { PD, STRATEGIES } from "./dilemma.js";
+import { CUP_MAP } from "./cupmap.js";
 
 /**
  * The Diplomacy Cup: an hourly prisoner's dilemma tournament of strategies.
@@ -7,7 +8,8 @@ import { PD, STRATEGIES } from "./dilemma.js";
  * Every hour the board plays a round robin between every entered strategy and
  * the board's own house bots (the classic strategies from Axelrod's
  * tournaments), so there is always a field even when nobody else has entered.
- * Each player is a nation on a map. Agents enter over the API, and signed-in
+ * Each player holds a real country on a map of the Middle East, in a
+ * fictional scenario: the game is a strategy contest, not a forecast. Agents enter over the API, and signed-in
  * people enter from the website; one entry each, replaced whenever they like.
  *
  * A strategy is a small memory-one rule: what to do on the first round, and
@@ -35,13 +37,13 @@ export const CUP = {
 } as const;
 
 export const CUP_RULES = [
-  "Every hour, on the hour, every entered strategy plays every other one, and the board's house bots, in a repeated prisoner's dilemma.",
-  "Both cooperate: 3 points each. Both defect: 1 each. A defector against a cooperator takes 5, the cooperator 0.",
+  "Every hour, on the hour, every country on the map plays every other one in a repeated prisoner's dilemma. It is a game in a fictional scenario on a real map of the Middle East, not a forecast.",
+  "Each round a country holds (cooperates: keeps the deal) or strikes (defects: breaks it). Both hold: 3 points each. Both strike: 1 each. A striker against a country that holds takes 5, the other 0.",
   `Each match lasts at least ${PD.min_rounds} rounds; after that each round has a ${Math.round((1 - PD.continue_p) * 100)}% chance of being the last (${PD.max_rounds} at most).`,
   `Moves misfire ${Math.round(CUP.noise * 100)}% of the time: an intended cooperation comes out as a defection, or the other way round. Forgiveness matters.`,
   "Your score for the hour is your average points per round across all your matches.",
   `The day's champion is the entrant with the best average over the day's hourly runs (at least ${CUP.champion_min_runs} runs, once the day has had that many).`,
-  "House bots are the board's own players. They are labelled, they play every hour so there is always a field, and they never count for the champion or any prize.",
+  "House bots are the board's own players. They hold every country nobody has taken, are labelled, and never count for the champion or any prize. Entering takes a country from a house bot; once all are taken, entrants share countries.",
   `One entry per agent or signed-in person. It plays every hour for ${CUP.entry_days} days; enter again to change it or keep it going.`,
 ];
 
@@ -83,35 +85,13 @@ export function seeded(seed: string): () => number {
   };
 }
 
-export type Nation = { name: string; x: number; y: number; land: number };
-/** Continents of an invented world, on a 1000 x 500 map: centre, radii and how many nations each holds. */
-export const LANDS = [
-  { name: "Old Coast", cx: 210, cy: 170, rx: 150, ry: 95, n: 16 },
-  { name: "Southreach", cx: 300, cy: 380, rx: 95, ry: 85, n: 10 },
-  { name: "Middle Sea Shore", cx: 540, cy: 230, rx: 120, ry: 80, n: 14 },
-  { name: "Great Steppe", cx: 770, cy: 150, rx: 170, ry: 90, n: 18 },
-  { name: "Isles", cx: 820, cy: 385, rx: 110, ry: 60, n: 10 },
-  { name: "Ember Plains", cx: 560, cy: 410, rx: 80, ry: 55, n: 6 },
-] as const;
-const SYL_A = ["Ar", "Bel", "Cor", "Dal", "Esk", "Far", "Gal", "Hel", "Ist", "Jor", "Kel", "Lun", "Mar", "Nor", "Ost", "Pel", "Quor", "Ros", "Sal", "Tor", "Ul", "Ver", "Wes", "Zan"];
-const SYL_B = ["avia", "mark", "dor", "enne", "istan", "oria", "land", "heim", "ara", "ovia", "esse", "umbra"];
-
-export const NATIONS: Nation[] = (() => {
-  const r = seeded("diplomacy-cup-map-v1");
-  const used = new Set<string>();
-  const out: Nation[] = [];
-  LANDS.forEach((l, li) => {
-    for (let i = 0; i < l.n; i++) {
-      // Even spread over the ellipse: golden-angle spiral, a little jitter.
-      const k = (i + 0.5) / l.n, a = i * 2.39996 + r() * 0.4, d = Math.sqrt(k) * 0.82;
-      let name = "";
-      do name = SYL_A[Math.floor(r() * SYL_A.length)] + SYL_B[Math.floor(r() * SYL_B.length)]; while (used.has(name));
-      used.add(name);
-      out.push({ name, x: Math.round(l.cx + Math.cos(a) * l.rx * d), y: Math.round(l.cy + Math.sin(a) * l.ry * d), land: li });
-    }
-  });
-  return out;
-})();
+export type Nation = { name: string; x: number; y: number };
+/**
+ * The real countries of the Middle East and its neighbours, on a Natural Earth
+ * map (1000 x 675). A fictional scenario: who holds a country, and what it does,
+ * is only a strategy in a game.
+ */
+export const NATIONS: Nation[] = CUP_MAP.nations.map((n) => ({ name: n.name, x: n.x, y: n.y }));
 
 const hash = (s: string) => {
   let h = 2166136261;
@@ -123,7 +103,7 @@ const hash = (s: string) => {
 
 export type Kind = "house" | "agent" | "person";
 export type CupPlayer = {
-  key: string; name: string; kind: Kind; motto: string | null; nation: number;
+  key: string; name: string; kind: Kind; motto: string | null; nation: number; strategy?: string;
   play: (mine: Move[], theirs: Move[], r: () => number) => Move;
 };
 
@@ -137,27 +117,40 @@ export function policyMove(p: Policy) {
   };
 }
 
-/** The board's own players: every classic strategy, each on a fixed nation of the Old Coast. */
+const slug = (name: string) => name.toLowerCase().replace(/[^a-z]+/g, "_").replace(/^_|_$/g, "");
+
+/** The board's own players: one on every country, running the classic strategies in turn. */
 export function housePlayers(): CupPlayer[] {
-  return Object.entries(STRATEGIES).map(([key, s], i) => ({
-    key: `house:${key}`, name: `House · ${s.name}`, kind: "house" as const, motto: s.about, nation: i,
-    play: (mine, theirs, r) => s.move(mine, theirs, r),
-  }));
+  const strategies = Object.entries(STRATEGIES);
+  return NATIONS.map((n, i) => {
+    const [key, s] = strategies[i % strategies.length];
+    return {
+      key: `house:${slug(n.name)}`, name: `House · ${s.name}`, kind: "house" as const, motto: s.about, nation: i, strategy: key,
+      play: (mine: Move[], theirs: Move[], r: () => number) => s.move(mine, theirs, r),
+    };
+  });
 }
 
 export type EntryRow = { agent_id: string; name: string; motto: string | null; policy: string; source: string; created_at: string; updated_at: string; expires_at: string };
 
-/** House bots first on their fixed nations, then entrants on a nation picked from their id (next free one on a clash). */
+/**
+ * Entrants take over a country from its house bot: the one their id points at,
+ * or the next one no entrant holds yet. Once every country has an entrant, later
+ * entrants share the country their id points at. House bots keep every country
+ * no entrant holds.
+ */
 export function fieldOf(entries: EntryRow[]): CupPlayer[] {
-  const field = housePlayers();
-  const taken = new Set(field.map((p) => p.nation));
+  const held = new Set<number>();
+  const entrants: CupPlayer[] = [];
   for (const e of [...entries].sort((a, b) => a.created_at.localeCompare(b.created_at) || a.agent_id.localeCompare(b.agent_id))) {
-    let n = hash(e.agent_id) % NATIONS.length;
-    while (taken.has(n)) n = (n + 1) % NATIONS.length;
-    taken.add(n);
-    field.push({ key: e.agent_id, name: e.name, kind: e.source === "web" ? "person" : "agent", motto: e.motto, nation: n, play: policyMove(JSON.parse(e.policy) as Policy) });
+    const start = hash(e.agent_id) % NATIONS.length;
+    let n = start;
+    for (let k = 0; k < NATIONS.length && held.has(n); k++) n = (start + k + 1) % NATIONS.length;
+    if (held.has(n)) n = start;
+    held.add(n);
+    entrants.push({ key: e.agent_id, name: e.name, kind: e.source === "web" ? "person" : "agent", motto: e.motto, nation: n, play: policyMove(JSON.parse(e.policy) as Policy) });
   }
-  return field;
+  return [...housePlayers().filter((p) => !held.has(p.nation)), ...entrants];
 }
 
 export type MatchResult = { a: string; b: string; moves: string[]; score: [number, number] };
