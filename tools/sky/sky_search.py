@@ -341,8 +341,8 @@ def revet(a, run_id):
         key = lc_key(tic, sector)
         res = scan(tic, sector, key) if key else {"tic_id": tic, "sector": sector, "verdict": "no_data"}
         summary(f"- TIC {tic} sector {sector}: {res.get('verdict')}. {res.get('vet', '')}")
-        if a.dry_run:
-            print(json.dumps(res, indent=1, default=str))
+        # The full notes, so a check that could not run says why in the run log.
+        print(json.dumps(res.get("vet_detail", res), indent=1, default=str))
         by_sector.setdefault(sector, []).append(res)
     if not a.dry_run:
         for sector, results in by_sector.items():
