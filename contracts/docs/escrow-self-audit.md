@@ -43,7 +43,7 @@ The tools were Hardhat 3.21 Solidity tests with forge-std 1.9.7, OpenZeppelin 5.
 
 | # | Threat | What we tried | Held? |
 |---|---|---|---|
-| 1 | **Fake USDC** | We sent a look-alike token to the contract, and we deployed a copy with a token that skims 1% on transfer. | Yes. The token is fixed at deploy. Look-alike tokens create no job. A short delivery is refused by an exact-receipt check. |
+| 1 | **Fake USDC** | We sent a look-alike token to the contract, and we deployed a copy with a token that skims 1% on transfer. | Yes, for money coming in. The token is fixed at deploy. Look-alike tokens create no job. A short delivery into the escrow is refused by an exact-receipt check. A token that charges its own fee on the way out would still short the agent and treasury (bug bounty report, Dec 10); the deployed escrow only uses Circle USDC, which charges none. |
 | 2 | **Reentrancy** | We used a token that calls back into `complete`, `withdraw` and `refundExpired` in the middle of each payout, trying to drain a second job. | Yes. Every call back failed, and the second job's money was untouched. State is updated before any transfer, and every entry point is also locked against re-entry. |
 | 3 | **Approval or signature phishing** | A thief tried to open a job paying themselves, using a poster's approval. | Yes. `fund` only ever pulls from the caller's own wallet, and only the exact amount. Nothing is left approved afterwards. The contract uses no signatures (no permit), so there is nothing to phish. |
 | 4 | **Address poisoning or payout redirect** | We sent dust from a look-alike address, then tried to submit from it. | Yes. The agent is fixed when the job is funded. `complete` takes no recipient, so there is nothing to redirect. |
