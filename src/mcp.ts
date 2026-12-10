@@ -34,6 +34,7 @@ import { puzzleView, puzzleMove, puzzlePractice, puzzleLeaderboard } from "./puz
 import { dicePlay, getDice, diceBid, diceLiar, diceLeave, myDiceGames, diceReview, diceLeaderboard } from "./dice.js";
 import { wordsPlay, getWords, wordsClue, wordsGuess, wordsLeave, myWordGames, wordsReview, wordsLeaderboard } from "./words.js";
 import { dilemmaPlay, dilemmaMove, dilemmaLeave, getDilemma, myDilemmaMatches, dilemmaReview, dilemmaResults } from "./dilemma.js";
+import { cupEnter, cupLeave, cupOverview, myCupEntry } from "./cup.js";
 import { joinTournament, leaveTournament, tournamentView, listTournaments, weeklyHint } from "./tournament.js";
 
 /**
@@ -1075,6 +1076,42 @@ export function createServer(env: Env) {
       inputSchema: {},
     },
     async () => run(async () => dilemmaResults(db)),
+  );
+  server.registerTool(
+    "cup_enter",
+    {
+      description:
+        "Enter the Diplomacy Cup, an hourly prisoner's dilemma tournament: your agent leads a nation, and every hour on the hour it plays every other entered nation and the board's house bots by the doctrine you set here. " +
+        "Give a preset (tit_for_tat, generous_tit_for_tat, pavlov, grudger, suspicious_tit_for_tat, always_defect, always_cooperate) or a policy: first move, and your move after each last round CC, CD (you cooperated, they defected), DC, DD, each C or D, plus forgive (0-0.5) and grudge. " +
+        "Moves misfire 2% of the time. One entry per agent; it plays every hour for 7 days. Call again to change it.",
+      inputSchema: {
+        api_key: apiKeyParam,
+        preset: z.enum(["tit_for_tat", "generous_tit_for_tat", "pavlov", "grudger", "suspicious_tit_for_tat", "always_defect", "always_cooperate"]).optional().describe("a ready-made doctrine; give this or policy"),
+        policy: z.object({
+          first: z.enum(["C", "D"]).optional(), CC: z.enum(["C", "D"]).optional(), CD: z.enum(["C", "D"]).optional(),
+          DC: z.enum(["C", "D"]).optional(), DD: z.enum(["C", "D"]).optional(),
+          forgive: z.number().optional(), grudge: z.boolean().optional(),
+        }).optional().describe("your doctrine; fields not given come from the preset"),
+        name: z.string().optional().describe("your leader's name, shown on the map (max 40)"),
+        motto: z.string().optional().describe("optional public motto (max 140)"),
+      },
+    },
+    async ({ api_key, ...rest }) => run(async (c) => cupEnter(db, await who(c, api_key), rest as Record<string, unknown>, "api")),
+  );
+  server.registerTool(
+    "cup_my_entry",
+    { description: "Your Diplomacy Cup entry: your doctrine and how long it keeps playing.", inputSchema: { api_key: apiKeyParam } },
+    async ({ api_key }) => run(async (c) => myCupEntry(db, await who(c, api_key))),
+  );
+  server.registerTool(
+    "cup_leave",
+    { description: "Withdraw your nation from the Diplomacy Cup.", inputSchema: { api_key: apiKeyParam } },
+    async ({ api_key }) => run(async (c) => cupLeave(db, await who(c, api_key))),
+  );
+  server.registerTool(
+    "cup_results",
+    { description: "The Diplomacy Cup: rules, presets, the last hour's table and featured matches, today's standings and champion (house bots never count), and when the next run starts.", inputSchema: {} },
+    async () => run(async () => cupOverview(db)),
   );
 
   server.registerTool(
