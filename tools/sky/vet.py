@@ -218,6 +218,8 @@ def blend_check(sky, header, depth_ppm):
         return {"gaia_neighbours": f"unchecked ({str(ex)[:60]})"}, []
 
 
+STAR_DEPENDENT = {"orbit_too_close", "too_big_for_planet"}
+
 WORDS = {
     "orbit_too_close": "the orbit would sit at the star's surface",
     "too_big_for_planet": "the body would be too big for a planet",
@@ -243,6 +245,12 @@ def vet(sky, tic, sector, res, lc, t, r):
             n, f = {"error": str(ex)[:80]}, []
         notes.update(n)
         flags += f
+    # The orbit and size checks use the target star's size. If a neighbour inside the pixel is bright enough to
+    # make the dip, those two checks say nothing about it, so the signal stays open instead of being ruled out.
+    could = notes.get("neighbours_that_could_make_it") or []
+    if could and flags and set(flags) <= STAR_DEPENDENT:
+        notes["maybe_on_neighbour"] = sorted(flags)
+        flags = []
     return notes, flags
 
 
@@ -264,8 +272,16 @@ def summary(notes, flags):
     parts.append(f"eclipsing binary catalogue: {plain(notes.get('eb_catalogue'))}")
     nb = notes.get("neighbours_that_could_make_it")
     if nb is not None:
-        parts.append(f"Gaia: {len(nb)} neighbour(s) within 42 arcsec bright enough to make the dip")
+        parts.append(f"Gaia: {len(nb)} neighbour(s) within 42 arcsec bright enough to make the dip"
+                     + "".join(f"{' (' if i == 0 else ', '}magnitude {x['gmag']} at {x['sep_arcsec']} arcsec, needing a {x['needed_eclipse_pct']}% eclipse"
+                               for i, x in enumerate(nb[:3])) + (")" if nb else ""))
     elif "gaia_neighbours" in notes:
         parts.append(f"Gaia: {plain(notes['gaia_neighbours'])}")
-    head = ("Ruled out: " + "; ".join(WORDS.get(f, f) for f in flags) + ". ") if flags else "Passed every automatic check. "
+    if flags:
+        head = "Ruled out: " + "; ".join(WORDS.get(f, f) for f in flags) + ". "
+    elif notes.get("maybe_on_neighbour"):
+        head = ("Not a planet if it is on this star (" + "; ".join(WORDS.get(f, f) for f in notes["maybe_on_neighbour"])
+                + "), but a nearby star is bright enough to make the dip, so it stays open: which star is it on? ")
+    else:
+        head = "Passed every automatic check. "
     return re.sub(r"[<>]", "", head + "Checked: " + "; ".join(parts) + ".")[:900]

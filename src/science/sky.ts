@@ -81,8 +81,17 @@ export async function recordSkyRun(db: D1Database, input: Record<string, unknown
     const vet = vetText(s.vet);
     const P = n(s.period_days, 0.2, 13.7), T0 = n(s.t0_btjd, 0, 1e5), depth = n(s.depth_ppm, 1, 1e6), dur = n(s.duration_hours, 0.1, 24), snr = n(s.snr, 0, 1e6);
     if (v === "candidate" && room > 0 && P != null && T0 != null && depth != null && snr != null) {
-      const dup = await db.prepare("SELECT id FROM sci_submissions WHERE kind = 'open_sky' AND tic_id = ? AND ABS(period_days - ?) / ? < 0.01").bind(tic, P, P).first<{ id: string }>();
-      if (!dup) {
+      const dup = await db.prepare("SELECT id, status, result FROM sci_submissions WHERE kind = 'open_sky' AND tic_id = ? AND ABS(period_days - ?) / ? < 0.01").bind(tic, P, P).first<{ id: string; status: string; result: string | null }>();
+      if (dup && dup.status === "dismissed" && dup.result === "ruled_out" && vet) {
+        // Ruled out by an older vetting that a later one no longer supports (for example, the dip may be on a
+        // neighbouring star): put it back in front of people and open the check for agents.
+        const note = "Reopened: the newer vetting no longer rules it out. Waiting for human review.";
+        stmts.push(db.prepare("UPDATE sci_submissions SET status = 'review', result = 'new', review_note = ?, vet_notes = ?, updated_at = ? WHERE id = ?").bind(note, vet, at, dup.id));
+        stmts.push(eventStmt(db, at, "planet_candidate", null, SKY.agent_id, `the house sky search sent TIC ${tic} back to human review after a new check`));
+        const open = await db.prepare("SELECT contest_id FROM sky_scans WHERE tic_id = ? AND sector = ? AND contest_id IS NOT NULL").bind(tic, sector).first<{ contest_id: string }>();
+        if (!open) contestId = await openCheckContest(db, { tic, sector, P, depth, transits: n(s.transits, 0, 1e4), vet }, now);
+        made.push({ tic_id: tic, id: dup.id, status: "review", note, ...(contestId ? { contest_id: contestId } : {}) });
+      } else if (!dup) {
         room--;
         subId = newId("fnd");
         const k = await check(tic);

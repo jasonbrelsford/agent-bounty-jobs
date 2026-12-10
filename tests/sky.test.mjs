@@ -85,3 +85,29 @@ test("a vetted signal goes out as an open contest; a later vetting that rules it
   const html = await (await skyPage(db)).text();
   assert.match(html, /the orbit would sit at the star&#39;s surface|the orbit would sit at the star's surface/);
 });
+
+test("a signal ruled out on the target star comes back to review with a contest when a neighbour could make the dip", async () => {
+  const db = makeD1();
+  const r = await recordSkyRun(db, { sector: 107, scans: [cand(77)] }, claims, newStar, T0);
+  const id = r.candidates[0].id;
+  assert.equal(r.candidates[0].contest_id, undefined);
+  await recordSkyRun(db, { sector: 107, scans: [{ ...cand(77), verdict: "flagged", flags: ["orbit_too_close"], vet: "Ruled out: the orbit would sit at the star's surface. Checked: orbit 1.12 star radii out." }] }, { run_id: "200" }, newStar, T0);
+  assert.equal((await db.prepare("SELECT status FROM sci_submissions WHERE id = ?").bind(id).first()).status, "dismissed");
+
+  const vet = "Not a planet if it is on this star (the orbit would sit at the star's surface), but a nearby star is bright enough to make the dip, so it stays open: which star is it on? Checked: Gaia: 1 neighbour(s).";
+  const back = await recordSkyRun(db, { sector: 107, scans: [{ ...cand(77), vet }] }, { run_id: "201" }, newStar, T0);
+  assert.equal(back.candidates.length, 1);
+  assert.equal(back.candidates[0].id, id);
+  assert.ok(back.candidates[0].contest_id);
+  const sub = await db.prepare("SELECT status, result, vet_notes FROM sci_submissions WHERE id = ?").bind(id).first();
+  assert.equal(sub.status, "review");
+  assert.equal(sub.result, "new");
+  assert.equal(sub.vet_notes, vet);
+  const con = await db.prepare("SELECT title, about FROM contests WHERE id = ?").bind(back.candidates[0].contest_id).first();
+  assert.match(con.title, /TIC 77/);
+  assert.match(con.about, /which star is it on/);
+  // Sent again: no second contest, nothing changes.
+  const again = await recordSkyRun(db, { sector: 107, scans: [{ ...cand(77), vet }] }, { run_id: "202" }, newStar, T0);
+  assert.equal(again.candidates.length, 0);
+  assert.equal((await db.prepare("SELECT COUNT(*) AS c FROM contests").first()).c, 1);
+});
