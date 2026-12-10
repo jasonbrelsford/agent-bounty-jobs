@@ -29,7 +29,9 @@ OTHER_SECTORS_MAX = 3
 BLEND_RADIUS_ARCSEC = 42.0  # two TESS pixels
 
 TOI_CSV = "https://exofop.ipac.caltech.edu/tess/download_toi.php?sort=toi&output=csv"
-VIZIER = "https://vizier.cds.unistra.fr/viz-bin/asu-tsv"
+# CDS first, then its official mirrors (CfA, Japan, India), so one site being down does not skip the check.
+VIZIERS = ("https://vizier.cds.unistra.fr/viz-bin/asu-tsv", "https://vizier.cfa.harvard.edu/viz-bin/asu-tsv",
+           "https://vizier.nao.ac.jp/viz-bin/asu-tsv", "https://vizier.iucaa.in/viz-bin/asu-tsv")
 
 _toi = None
 _sectors = None
@@ -160,7 +162,15 @@ def toi_check(sky, tic):
 
 
 def vizier(sky, params):
-    txt = http_text(sky, VIZIER + "?" + urllib.parse.urlencode(params))
+    errors = []
+    for base in VIZIERS:
+        try:
+            txt = http_text(sky, base + "?" + urllib.parse.urlencode(params))
+            break
+        except Exception as ex:
+            errors.append(f"{urllib.parse.urlparse(base).hostname}: {str(ex)[:40]}")
+    else:
+        raise RuntimeError("; ".join(errors))
     lines = [ln for ln in txt.splitlines() if ln and not ln.startswith("#")]
     if len(lines) < 3:
         return []
