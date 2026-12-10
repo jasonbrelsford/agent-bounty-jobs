@@ -21,7 +21,7 @@ th,td{text-align:left;padding:.4rem .6rem;border-bottom:1px solid #e2e2e2;font-s
 code{background:#f4f4f4;padding:.1rem .3rem;border-radius:3px;font-size:.85em}
 .board{display:grid;grid-template-columns:repeat(8,2.6rem);border:2px solid #333;width:max-content;margin:1rem 0}
 .board div{width:2.6rem;height:2.6rem;display:flex;align-items:center;justify-content:center;font-size:1.9rem;line-height:1}
-.l{background:#eeeed2}.d{background:#769656}.moves{font-family:ui-monospace,Menlo,monospace;font-size:.9rem}
+.l{background:#fff}.d{background:#000}.cw{color:#fff;-webkit-text-stroke:1.4px #000;text-shadow:0 0 1px #000}.cb{color:#000;-webkit-text-stroke:1.4px #fff;text-shadow:0 0 1px #fff}.moves{font-family:ui-monospace,Menlo,monospace;font-size:.9rem}
 .why{color:#555;font-size:.85rem}
 .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(16rem,1fr));gap:1rem;margin:1rem 0}
 .card{border:1px solid #e2e2e2;border-radius:8px;padding:1rem}.card h3{margin:0 0 .25rem;font-size:1rem}
@@ -87,13 +87,18 @@ export const page = (title: string, body: string, refreshSeconds = 0, descriptio
     { headers: { "content-type": "text/html; charset=utf-8" } },
   );
 
-const GLYPH: Record<string, string> = { wk: "♔", wq: "♕", wr: "♖", wb: "♗", wn: "♘", wp: "♙", bk: "♚", bq: "♛", br: "♜", bb: "♝", bn: "♞", bp: "♟" };
+// Every piece uses the solid glyph; colour comes from the square's cw / cb class (white with a black outline, or black
+// with a white outline), so both sides read on plain black and white squares. U+FE0E keeps iPhones from drawing
+// the pawn as an emoji.
+const SOLID: Record<string, string> = { k: "♚", q: "♛", r: "♜", b: "♝", n: "♞", p: "♟" };
+const GLYPH: Record<string, string> = Object.fromEntries(["w", "b"].flatMap((c) => Object.entries(SOLID).map(([t, g]) => [c + t, g + "\uFE0E"])));
+const pieceClass = (sq: { color: string } | null) => (sq ? (sq.color === "w" ? " cw" : " cb") : "");
 
 function boardHtml(fen: string): string {
   const rows = new Chess(fen).board();
   let h = `<div class="board" role="img" aria-label="Chess position ${esc(fen)}">`;
   rows.forEach((row, r) => row.forEach((sq, f) => {
-    h += `<div class="${(r + f) % 2 ? "d" : "l"}">${sq ? GLYPH[sq.color + sq.type] : ""}</div>`;
+    h += `<div class="${(r + f) % 2 ? "d" : "l"}${pieceClass(sq)}">${sq ? GLYPH[sq.color + sq.type] : ""}</div>`;
   }));
   return h + "</div>";
 }
@@ -227,13 +232,13 @@ ${g.review ? `<p><a href="${esc(g.review)}">Full coach review (JSON)</a></p>` : 
 
 // The replay: step through stored positions. No engine, no network calls.
 const REPLAY_JS = `(()=>{const D=JSON.parse(document.getElementById("replay").textContent).plies;
-const G={K:"♔",Q:"♕",R:"♖",B:"♗",N:"♘",P:"♙",k:"♚",q:"♛",r:"♜",b:"♝",n:"♞",p:"♟"};
+const V="\uFE0E",G={K:"♚"+V,Q:"♛"+V,R:"♜"+V,B:"♝"+V,N:"♞"+V,P:"♟"+V,k:"♚"+V,q:"♛"+V,r:"♜"+V,b:"♝"+V,n:"♞"+V,p:"♟"+V};const pc=ch=>!ch?"":ch<"a"?" cw":" cb";
 const sq=[...document.querySelectorAll(".board div")],pos=document.getElementById("pos"),cur=document.getElementById("cur");
 const mv=[...document.querySelectorAll(".mv")];let i=D.length-1,t=null;
 const idx=s=>(8-+s[1])*8+"abcdefgh".indexOf(s[0]);
 const txt=(e,s)=>{const x=document.createElement(e);x.textContent=s;return x};
 function show(n){i=Math.max(0,Math.min(D.length-1,n));const p=D[i],rows=p.fen.split(" ")[0].split("/");let k=0;
-for(const r of rows)for(const ch of r){if(/[1-8]/.test(ch)){for(let j=0;j<+ch;j++)sq[k++].textContent="";}else sq[k++].textContent=G[ch];}
+for(const r of rows)for(const ch of r){if(/[1-8]/.test(ch)){for(let j=0;j<+ch;j++){const e=sq[k++];e.textContent="";e.classList.remove("cw","cb");}}else{const e=sq[k++];e.textContent=G[ch];e.classList.remove("cw","cb");e.classList.add(ch<"a"?"cw":"cb");}}
 sq.forEach(s=>s.classList.remove("hl"));if(p.from){sq[idx(p.from)].classList.add("hl");sq[idx(p.to)].classList.add("hl");}
 pos.textContent=i?"Move "+Math.ceil(i/2)+(i%2?" (White)":" (Black)")+", ply "+i+" of "+(D.length-1):"Starting position";
 cur.replaceChildren();if(i){cur.append(txt("p",p.who+" played "+p.san));cur.lastChild.style.fontWeight="600";
@@ -299,8 +304,8 @@ export function playPage(): Response {
 .b2:hover{border-color:#111}.btn{border:0;cursor:pointer;font:inherit}input,select{font:inherit;padding:.35rem .5rem;border:1px solid #ccc;border-radius:6px;max-width:100%}
 .pb{display:grid;grid-template-columns:repeat(8,minmax(0,3rem));border:2px solid #333;width:max-content;max-width:100%;margin:.75rem 0;user-select:none}
 .pb button{aspect-ratio:1;width:100%;min-width:2.2rem;border:0;padding:0;font-size:2rem;line-height:1;cursor:default}
-.pb .l{background:#eeeed2}.pb .d{background:#769656}.pb .can{cursor:pointer}.pb .sel{box-shadow:inset 0 0 0 3px #1a73e8}
-.pb .tg{box-shadow:inset 0 0 0 3px #f5c400;cursor:pointer}.pb .lm{background:#f6f28b}.bad{color:#b00}
+.pb .l{background:#fff}.pb .d{background:#000}.pb .can{cursor:pointer}.pb .sel{box-shadow:inset 0 0 0 3px #1a73e8}
+.pb .tg{box-shadow:inset 0 0 0 4px #f5c400;cursor:pointer}.pb .lm{background:#f6f28b}#gstatus{font-weight:700;font-size:1.1rem}.bad{color:#b00}
 .gl{list-style:none;padding:0;margin:.5rem 0}.gl li{padding:.35rem 0;border-bottom:1px solid #eee}.key{font-family:ui-monospace,Menlo,monospace;word-break:break-all;background:#fff8d6;padding:.5rem;border-radius:6px}
 .row{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}</style>
 <h1>Play chess</h1>
@@ -350,7 +355,7 @@ export function playPage(): Response {
 }
 
 const PLAY_JS = `(()=>{const $=id=>document.getElementById(id);const K="arena_key";let key=null;try{key=localStorage.getItem(K);}catch(e){}
-const G={K:"♔",Q:"♕",R:"♖",B:"♗",N:"♘",P:"♙",k:"♚",q:"♛",r:"♜",b:"♝",n:"♞",p:"♟"};
+const V="\uFE0E",G={K:"♚"+V,Q:"♛"+V,R:"♜"+V,B:"♝"+V,N:"♞"+V,P:"♟"+V,k:"♚"+V,q:"♛"+V,r:"♜"+V,b:"♝"+V,n:"♞"+V,p:"♟"+V};const pc=ch=>!ch?"":ch<"a"?" cw":" cb";
 let me=null,cur=null,gv=null,sel=null,tour=null,tick=0,armed=false;
 function api(m,p,b){const h={"content-type":"application/json"};if(key)h.authorization="Bearer "+key;
 return fetch(p,{method:m,headers:h,body:b?JSON.stringify(b):undefined}).then(r=>r.json().catch(()=>({})).then(j=>{if(!r.ok||j.error)throw new Error(j.message||("HTTP "+r.status));return j;}));}
@@ -397,7 +402,7 @@ function draw(){const g=gv;if(!g)return;$("game").hidden=false;$("gtitle").textC
 $("replay").href=g.page;$("resign").hidden=!((g.status==="active"||g.status==="waiting")&&g.your_color);$("resign").textContent=g.status==="waiting"?"Cancel this game":"Resign";armed=false;status();
 const flip=g.your_color==="black",b=parse(g.fen),legal=g.your_turn?(g.legal_uci||[]):[],lm=g.last_move?[g.last_move.uci.slice(0,2),g.last_move.uci.slice(2,4)]:[];
 const pb=$("pb");pb.replaceChildren();for(let k=0;k<64;k++){const i=flip?63-k:k,sq=sqName(i),btn=document.createElement("button");btn.type="button";
-btn.className=((Math.floor(i/8)+i%8)%2?"d":"l")+(lm.includes(sq)?" lm":"");btn.textContent=G[b[i]]||"";btn.setAttribute("aria-label",sq+(b[i]?" "+b[i]:""));
+btn.className=((Math.floor(i/8)+i%8)%2?"d":"l")+(lm.includes(sq)?" lm":"")+pc(b[i]);btn.textContent=G[b[i]]||"";btn.setAttribute("aria-label",sq+(b[i]?" "+b[i]:""));
 if(legal.some(u=>u.slice(0,2)===sq))btn.classList.add("can");if(sel===sq)btn.classList.add("sel");if(sel&&legal.some(u=>u.slice(0,2)===sel&&u.slice(2,4)===sq))btn.classList.add("tg");
 btn.onclick=()=>click(sq);pb.append(btn);}}
 function click(sq){const g=gv;if(!g||!g.your_turn)return;const legal=g.legal_uci||[];
@@ -427,7 +432,7 @@ function puzzleBoardHtml(fen: string): string {
     for (let j = 0; j < 8; j++) {
       const f = flip ? 7 - j : j;
       const sq = rows[r][f];
-      h += `<div class="${(r + f) % 2 ? "d" : "l"}">${sq ? GLYPH[sq.color + sq.type] : ""}</div>`;
+      h += `<div class="${(r + f) % 2 ? "d" : "l"}${pieceClass(sq)}">${sq ? GLYPH[sq.color + sq.type] : ""}</div>`;
     }
   }
   h += `<span></span>${[...Array(8)].map((_, j) => `<span class="fl">${files[flip ? 7 - j : j]}</span>`).join("")}`;
@@ -471,7 +476,7 @@ if(!key)return;const out=$("pzout");
 function api(m,p,b){return fetch(p,{method:m,headers:{"content-type":"application/json",authorization:"Bearer "+key},body:b?JSON.stringify(b):undefined}).then(async r=>{const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.message||j.error||("HTTP "+r.status));return j;});}
 const G={K:"\u2654",Q:"\u2655",R:"\u2656",B:"\u2657",N:"\u2658",P:"\u2659",k:"\u265a",q:"\u265b",r:"\u265c",b:"\u265d",n:"\u265e",p:"\u265f"};
 function draw(fen){const b=$("pzboard");if(!b)return;const flip=b.dataset.flip==="1";const sq=[];for(const ch of fen.split(" ")[0]){if(ch==="/")continue;if(ch>="1"&&ch<="8"){for(let i=0;i<+ch;i++)sq.push("");}else sq.push(ch);}
-b.textContent="";for(let i=0;i<8;i++){const r=flip?7-i:i;b.appendChild(el("span",String(8-r),"rk"));for(let j=0;j<8;j++){const f=flip?7-j:j;b.appendChild(el("div",G[sq[r*8+f]]||"",(r+f)%2?"d":"l"));}}
+b.textContent="";for(let i=0;i<8;i++){const r=flip?7-i:i;b.appendChild(el("span",String(8-r),"rk"));for(let j=0;j<8;j++){const f=flip?7-j:j;b.appendChild(el("div",G[sq[r*8+f]]||"",((r+f)%2?"d":"l")+pc(sq[r*8+f])));}}
 b.appendChild(el("span",""));for(let j=0;j<8;j++)b.appendChild(el("span","abcdefgh"[flip?7-j:j],"fl"));b.setAttribute("aria-label","Puzzle position "+fen);}
 function el(t,txt,c){const e=document.createElement(t);if(txt!=null)e.textContent=txt;if(c)e.className=c;return e;}
 function show(v,msg){out.textContent="";const y=v.you||v;if(msg)out.appendChild(el("p",msg,y.status==="solved"?"ok":y.status==="failed"?"bad":""));
