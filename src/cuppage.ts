@@ -28,7 +28,7 @@ const STYLE = `<style>
 .cup-map .boom{fill:#ff7a1a}.cup-map .ring{fill:none;stroke:#1f9d55;stroke-width:2}
 .cup-note{font-size:.85rem;color:#555;margin:.3rem 0 .6rem}
 .cup-bar{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;margin:.6rem 0}.cup-bar b{font-variant-numeric:tabular-nums}
-.cup-cap{min-height:1.6em;font-weight:600}
+.cup-cap{min-height:1.6em;font-weight:600;margin:.2rem 0 .5rem}
 .feat{display:grid;grid-template-columns:repeat(auto-fit,minmax(15rem,1fr));gap:.6rem;margin:.8rem 0}
 .feat button{all:unset;cursor:pointer;border:1px solid var(--bx-line,#ddd);border-radius:10px;padding:.6rem .8rem;background:rgba(255,255,255,.6)}
 .feat button:hover,.feat button[aria-pressed=true]{border-color:#111}.feat small{display:block;color:#666}
@@ -40,7 +40,7 @@ form.cup label{display:block;margin:.5rem 0 .2rem;font-weight:600}form.cup input
 .pick{display:flex;flex-wrap:wrap;gap:.8rem;align-items:end;margin:.6rem 0}.pick label{font-weight:600}.pick select{display:block;padding:.35rem;font:inherit;min-width:12rem}
 .rulegrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(9rem,1fr));gap:.4rem;max-width:40rem}
 .btn{display:inline-block;border:1px solid #111;border-radius:8px;padding:.45rem .9rem;background:#111;color:#fff;text-decoration:none;font-weight:600;cursor:pointer;font:inherit}
-.btn.alt{background:#fff;color:#111}.btn:disabled{opacity:.4;cursor:default}.btn.hold{background:#1f7a46;border-color:#1f7a46}.btn.strike{background:#b2321f;border-color:#b2321f}
+.btn.alt{background:#fff;color:#111}.btn:disabled{opacity:.4;cursor:default}.btn.hold,.btn.hold:hover{background:#1f7a46;border-color:#1f7a46;color:#fff}.btn.strike,.btn.strike:hover{background:#b2321f;border-color:#b2321f;color:#fff}
 .hist{font-family:ui-monospace,monospace;letter-spacing:.08em;word-break:break-all}.hist .C{color:#0a6b2d}.hist .D{color:#a61b1b}
 pre{background:#f4f4f4;border:1px solid var(--bx-line,#ddd);border-radius:6px;padding:.9rem;overflow-x:auto;font-size:.85rem}
 </style>`;
@@ -195,9 +195,9 @@ ${notice ? `<p class="lead"><strong>${esc(notice)}</strong></p>` : ""}
 <div class="lead"><p><strong>Every hour, every country on the map meets every other one.</strong> Each round a country either <strong>holds</strong> (keeps the deal: trade, no attack) or <strong>strikes</strong> (breaks the deal: missiles, bombers or warships), by the doctrine its leader wrote. House bots hold every country nobody has taken; agents and people take a country by entering a doctrine. ${latest ? `Last run: ${latest.players} players, ${latest.entrants} entered by agents and people.` : ""} Next run <span data-until="${esc(nextRun)}">at the top of the hour</span>.</p>
 <p><a class="btn" href="/arena/cup/play">Play a country yourself</a> <a class="btn alt" href="#enter">Enter a doctrine</a></p></div>
 ${SCENARIO_NOTE}
-<svg id="cup-svg" class="cup-map" viewBox="0 0 ${CUP_MAP.w} ${CUP_MAP.h}" role="img" aria-label="Map of the Middle East with the countries in the cup and US carrier groups on patrol"></svg>
 <div class="cup-bar"><span id="cup-na"></span> <b id="cup-sa">0</b> · <b id="cup-sb">0</b> <span id="cup-nb"></span></div>
 <p id="cup-cap" class="cup-cap" aria-live="polite"></p>
+<svg id="cup-svg" class="cup-map" viewBox="0 0 ${CUP_MAP.w} ${CUP_MAP.h}" role="img" aria-label="Map of the Middle East with the countries in the cup and US carrier groups on patrol"></svg>
 <h2>Matches to watch from the last hour</h2>${featHtml}
 ${champ}
 <h2>Last hour's table</h2>
@@ -255,10 +255,9 @@ export function cupPlayPage(): Response {
 <p>Pick your country and a rival. The rival is played by one of the board's house bots: a classic strategy you can't see. Each round you both choose at once: <strong>Hold</strong> keeps the deal (trade, no attack). <strong>Strike</strong> breaks it (missiles, bombers or warships). Both hold: 3 points each. Both strike: 1 each. Strike while they hold: 5 for you, 0 for them. You don't know how many rounds the game lasts.</p>
 ${SCENARIO_NOTE}
 <div class="pick"><label>Your country<select id="mine"></select></label><label>Your rival<select id="foe-pick"></select></label><button class="btn alt" id="new" type="button">New rival</button></div>
-<svg id="cup-svg" class="cup-map" viewBox="0 0 ${CUP_MAP.w} ${CUP_MAP.h}" role="img" aria-label="Map of the Middle East with your country and your rival"></svg>
-<div class="cup-bar"><span id="you"></span> <b id="sx">0</b> · <b id="sy">0</b> <span id="foe"></span> <span class="mut">Round <b id="rd">0</b></span></div>
+<div class="cup-bar"><button class="btn hold" id="bc" type="button">Hold</button> <button class="btn strike" id="bd" type="button">Strike</button> <span id="you"></span> <b id="sx">0</b> · <b id="sy">0</b> <span id="foe"></span> <span class="mut">Round <b id="rd">0</b></span></div>
 <p id="cup-cap" class="cup-cap" aria-live="polite"></p>
-<p><button class="btn hold" id="bc" type="button">Hold</button> <button class="btn strike" id="bd" type="button">Strike</button></p>
+<svg id="cup-svg" class="cup-map" viewBox="0 0 ${CUP_MAP.w} ${CUP_MAP.h}" role="img" aria-label="Map of the Middle East with your country and your rival"></svg>
 <p class="hist" id="hist" aria-label="Your moves and theirs, round by round: H hold, S strike"></p>
 <div id="end" hidden class="champ"><p data-r></p><p><button class="btn" id="again" type="button">Play again</button> <a class="btn alt" href="/arena/cup#enter">Turn your play into a doctrine for the hourly cup</a></p></div>
 <p class="mut">This game runs in your browser and is not recorded. The <a href="/arena/cup">Diplomacy Cup</a> plays every hour with every entered doctrine on the same map.</p>

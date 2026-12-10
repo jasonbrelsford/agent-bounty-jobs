@@ -42,9 +42,9 @@ NATIONS = [
     ("Cyprus", (33.2, 35.0), {"med": (33.04, 34.67)}),
 ]
 # Where the US carrier groups patrol (they are units, not a nation): pairs of lon/lat waypoints.
-CARRIERS = [((32.4, 33.4), (34.0, 33.0)), ((38.2, 22.0), (40.6, 17.6)), ((62.0, 21.0), (65.0, 19.0)), ((58.9, 24.4), (57.6, 25.7))]
+CARRIERS = [((31.0, 32.3), (33.0, 32.0)), ((38.2, 22.0), (40.6, 17.6)), ((62.0, 21.0), (65.0, 19.0)), ((58.9, 24.4), (57.6, 25.7))]
 SEAS = {"med": "Mediterranean Sea", "red": "Red Sea", "gulf": "Persian Gulf", "arabian": "Arabian Sea", "caspian": "Caspian Sea"}
-SEA_LABELS = {"med": (31.0, 33.6), "red": (38.6, 20.2), "gulf": (51.6, 27.4), "arabian": (63.0, 16.5), "caspian": (51.0, 41.8)}
+SEA_LABELS = {"med": (28.0, 34.4), "red": (38.6, 20.2), "gulf": (51.6, 27.4), "arabian": (63.0, 16.5), "caspian": (51.0, 41.8)}
 
 def path(geom):
     polys = [geom] if isinstance(geom, Polygon) else list(geom.geoms) if isinstance(geom, MultiPolygon) else []
