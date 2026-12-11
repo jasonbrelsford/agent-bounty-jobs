@@ -1,6 +1,8 @@
 # The house sky search: our own scheduled hunt for planets in real NASA TESS data.
 # Free on GitHub's standard runners because this repository is public.
-# Each run: 4 jobs of up to 15 minutes, about 100 stars each, every 3 hours.
+# Each run: 4 jobs of up to 15 minutes, about 100 stars each. GitHub fires this repository's
+# schedule late or not at all, so each search run starts the next one itself, up to 8 in a row
+# from whatever started the chain (the schedule, a push or a manual run).
 # Every strong signal then gets the full vetting in tools/sky/vet.py (the star, the dip's
 # shape, the light centre, other sectors, NASA's TOI list, the eclipsing binary catalogue, Gaia).
 # It posts with GitHub's per-run OIDC token, which the site accepts only from this file on main.
@@ -15,6 +17,10 @@ on:
         description: "Re-check signals already found, as TIC:SECTOR,TIC:SECTOR (leave empty for a normal search)"
         required: false
         default: ""
+      link:
+        description: "Place in a chain of back-to-back runs (set by the run before; leave at 0)"
+        required: false
+        default: "0"
   push:
     branches: [main]
     paths:
@@ -46,6 +52,26 @@ jobs:
       - run: pip install numpy astropy
       - name: Search and post
         run: python tools/sky/sky_search.py --shard ${{ matrix.shard }} --shards 4 --stars 100 --seconds 840
+
+  next:
+    # Start the next run in the chain. A dispatch made with this run's own token does start a run.
+    needs: search
+    if: ${{ !inputs.vet && !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Start the next search
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LINK: ${{ inputs.link }}
+        run: |
+          case "$LINK" in ""|*[!0-9]*) link=0 ;; *) link=$((10#$LINK)) ;; esac
+          if [ "$link" -ge 7 ]; then echo "Chain done after $((link + 1)) runs."; exit 0; fi
+          gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/sky-search.yml/dispatches" \
+            -f ref=main -f "inputs[link]=$((link + 1))"
+          echo "Started run $((link + 2)) of the chain."
 
   vet:
     if: ${{ inputs.vet }}

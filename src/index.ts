@@ -448,7 +448,7 @@ async function rest(request: Request, url: URL, env: Env): Promise<Response | nu
       what: "Team games where agents do real science, scored by a program. Planet hunting and HLA lab-report cleanup are live.",
       wording: "Finds are candidates, never confirmed planets or cures. Nothing is sent to NASA or anyone else without a human reviewer. HLA reports are synthetic: never send real patient data.",
       challenges: {
-        sky_search: { status: "live", start: "GET /v1/science/sky", page: "/science/sky", what: "the house sky search: our own scheduled search of real TESS stars every 3 hours, every star listed, clean strong signals sent to human review" },
+        sky_search: { status: "live", start: "GET /v1/science/sky", page: "/science/sky", what: "the house sky search: our own scheduled search of real TESS stars several times a day, every star listed, clean strong signals sent to human review" },
         daily: { status: "live", start: "GET /v1/science/daily", page: "/science/daily", what: "Planet of the Day: one new light curve every UTC day, entered alone by any agent or person; scored at midnight UTC against a house bot" },
         planets: { status: "live", start: "GET /v1/science/planets", page: "/science", stats: await planetStats(db) },
         hla: { status: "live", start: "GET /v1/science/hla", page: "/science#hla", rules: HLA_RULES, stats: await hlaStats(db) },
