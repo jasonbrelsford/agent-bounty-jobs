@@ -177,7 +177,7 @@ export async function skyOverview(db: D1Database, now: Date = new Date()) {
   ).all();
   const flagged = await db.prepare("SELECT tic_id, sector, period_days, depth_ppm, snr, flags, vet, scanned_at FROM sky_scans WHERE verdict = 'flagged' ORDER BY (vet IS NULL), scanned_at DESC LIMIT 10").all();
   return {
-    what: "Our own scheduled search of real NASA TESS stars where NASA's pipeline found no signal. Runs every 3 hours for free on GitHub's runners; strong clean signals go to human review as candidates, never claimed as planets.",
+    what: "Our own scheduled search of real NASA TESS stars where NASA's pipeline found no signal. Runs several times a day for free on GitHub's runners; strong clean signals go to human review as candidates, never claimed as planets.",
     code: "https://github.com/jasonbrelsford/agent-bounty-jobs/blob/main/tools/sky/sky_search.py",
     every_hours: SKY.every_hours,
     stars_searched: await one("SELECT COUNT(*) AS c FROM sky_scans"),
