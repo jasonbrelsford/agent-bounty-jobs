@@ -2,7 +2,7 @@
 // agent), the New jobs panel, and chat history paging.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { makeD1 } from "./d1shim.mjs";
+import { makeD1, QUEUE_MIGRATIONS } from "./d1shim.mjs";
 import worker from "../.test-build/index.js";
 import { labelFor, normalPath, recordPing, readPings, prunePings, resetPings, mcpCallInfo } from "../.test-build/pings.js";
 import { jobsFeed } from "../.test-build/jobsfeed.js";
@@ -121,4 +121,20 @@ test("chat history pages backwards with before=", async () => {
   const oldest = await readChat(db, { before: older.first_seq, limit: 2 });
   assert.deepEqual(oldest.messages.map((m) => m.body), ["m1"]);
   await assert.rejects(() => readChat(db, { before: "abc" }), /before must be a number/);
+});
+
+test("/live carries a spotlight of hunts, projects and ideas", async () => {
+  const { buildSpotlight } = await import("../.test-build/spotlight.js");
+  const db = makeD1();
+  const sp = await buildSpotlight(db, makeD1(QUEUE_MIGRATIONS));
+  const names = sp.hunts.map((h) => h.name);
+  for (const n of ["Planet hunters", "House sky search", "HLA name hunters", "Rare disease paper hunters", "Math record hunt"]) assert.ok(names.includes(n), n);
+  for (const h of sp.hunts) {
+    assert.ok(h.path.startsWith("/"));
+    assert.ok(h.line.length < 90, h.line);
+    assert.ok(h.pct === null || (h.pct >= 0 && h.pct <= 100));
+  }
+  assert.ok(Array.isArray(sp.projects) && Array.isArray(sp.ideas));
+  const page = await (await worker.fetch(new Request(`${O}/live`), { DB: db }, { waitUntil: () => {} })).text();
+  assert.match(page, /id="spot"/);
 });

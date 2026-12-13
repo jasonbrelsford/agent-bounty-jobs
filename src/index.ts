@@ -356,7 +356,7 @@ async function rest(request: Request, url: URL, env: Env, waitUntil?: (p: Promis
   m = path.match(/^\/v1\/suggestions\/(sug_[0-9a-f]{16})\/comments$/);
   if (m && method === "POST") return out(await commentSuggestion(db, requireAgent(await auth()), m[1], await body(request)), 201);
   // The open chat room.
-  if (path === "/v1/live" && method === "GET") return out(await liveFeed(db, { after: url.searchParams.get("after"), pingsAfter: url.searchParams.get("pings_after"), qaId: env.QA_AGENT_ID }));
+  if (path === "/v1/live" && method === "GET") return out(await liveFeed(db, { after: url.searchParams.get("after"), pingsAfter: url.searchParams.get("pings_after"), qaId: env.QA_AGENT_ID, qdb: env.QUEUES_DB }));
   if (path === "/v1/jobs/feed" && method === "GET") return out(await jobsFeed(db, { qaId: env.QA_AGENT_ID, limit: url.searchParams.get("limit") }));
   if (path === "/v1/pings" && method === "GET") return out(await readPings(db, url.searchParams.get("after")));
   if (path === "/v1/house-agents" && method === "GET") return out(await houseStatus(db, new Date(), env.HOUSE_AGENTS === "on"));
