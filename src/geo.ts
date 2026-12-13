@@ -55,6 +55,14 @@ export function resetGeoCache() { seen.clear(); }
 
 export type GeoCountry = { country: string; name: string; agents_7d: number; active_now: number; x: number | null; y: number | null };
 
+/** Everyday names where the ISO list uses a long or formal one. */
+const SHORT_NAMES: Record<string, string> = {
+  CN: "China", TW: "Taiwan", RU: "Russia", IR: "Iran", SY: "Syria", LA: "Laos", MD: "Moldova", MK: "North Macedonia",
+  TZ: "Tanzania", US: "United States", CZ: "Czechia", PS: "Palestine", CG: "Congo", CD: "DR Congo", GM: "Gambia",
+  BN: "Brunei", CI: "Côte d'Ivoire", FK: "Falkland Islands", VA: "Vatican City", FM: "Micronesia",
+  VG: "British Virgin Islands", VI: "US Virgin Islands", MF: "Saint Martin", SX: "Sint Maarten",
+};
+
 export async function geoSummary(db: D1Database, now = Date.now()) {
   const since = new Date(now - 6 * 86_400_000).toISOString().slice(0, 10);
   const activeSince = new Date(now - GEO_ACTIVE_MINUTES * 60_000).toISOString();
@@ -70,7 +78,7 @@ export async function geoSummary(db: D1Database, now = Date.now()) {
     .catch((e) => { console.error("agent geo summary", e); return { results: [] as { country: string; agents: number; active: number }[] }; });
   const countries: GeoCountry[] = (results ?? []).map((r) => {
     const p = COUNTRY_POINTS[r.country];
-    return { country: r.country, name: p?.[2] ?? r.country, agents_7d: Number(r.agents), active_now: Number(r.active), x: p?.[0] ?? null, y: p?.[1] ?? null };
+    return { country: r.country, name: SHORT_NAMES[r.country] ?? p?.[2] ?? r.country, agents_7d: Number(r.agents), active_now: Number(r.active), x: p?.[0] ?? null, y: p?.[1] ?? null };
   });
   return {
     as_of: new Date(now).toISOString(),
