@@ -5,6 +5,8 @@
 # from whatever started the chain (the schedule, a push or a manual run).
 # Every strong signal then gets the full vetting in tools/sky/vet.py (the star, the dip's
 # shape, the light centre, other sectors, NASA's TOI list, the eclipsing binary catalogue, Gaia).
+# Then 1,000 fake checks (tools/sky/trials.py): shuffled-noise trials and injected fake planets,
+# about 5 minutes per strong signal (about one per shard), so jobs may run up to an hour.
 # It posts with GitHub's per-run OIDC token, which the site accepts only from this file on main.
 name: House sky search
 
@@ -39,7 +41,7 @@ jobs:
   search:
     if: ${{ !inputs.vet }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -76,7 +78,7 @@ jobs:
   vet:
     if: ${{ inputs.vet }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 300   # about 5 minutes of fake checks per signal
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

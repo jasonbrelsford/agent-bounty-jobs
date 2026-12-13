@@ -111,3 +111,36 @@ test("a signal ruled out on the target star comes back to review with a contest 
   assert.equal(again.candidates.length, 0);
   assert.equal((await db.prepare("SELECT COUNT(*) AS c FROM contests").first()).c, 1);
 });
+
+test("fake checks are stored, cleaned, totalled per cut, and held-back signals stay on the maybe list", async () => {
+  const db = makeD1();
+  const tr = { n: 1000, noise_trials: 1000, noise_beat: 0, noise_snr_p99: 5.7, noise_sde_p99: 8.4, injected: 1000, recovered: 900, survived: 850, cut_misses: { odd_even_differ: 30, v_shaped: 20, bogus: 5, too_deep: 99999 }, seconds: 300 };
+  const noisy = { ...tr, noise_beat: 40 };
+  await recordSkyRun(db, { sector: 108, scans: [
+    { ...cand(7), trials: tr, vet: "Passed every automatic check. Fake checks: noise matched it in 0 of 1,000 trials." },
+    { ...cand(8), verdict: "flagged", flags: ["noise_can_make_it"], trials: noisy, vet: "Ruled out: noise." },
+    { ...quiet(9), trials: "not an object" },
+  ] }, claims, newStar, new Date());
+  const row = await db.prepare("SELECT trials FROM sky_scans WHERE tic_id = 7").first();
+  const t = JSON.parse(row.trials);
+  assert.deepEqual(t.cut_misses, { odd_even_differ: 30, v_shaped: 20 });   // unknown cut and impossible count dropped
+  assert.equal((await db.prepare("SELECT trials FROM sky_scans WHERE tic_id = 9").first()).trials, null);
+  assert.deepEqual(JSON.parse((await db.prepare("SELECT flags FROM sky_scans WHERE tic_id = 8").first()).flags), ["noise_can_make_it"]);
+
+  const o = await skyOverview(db);
+  assert.equal(o.fake_checks.signals, 2);
+  assert.equal(o.fake_checks.noise_trials, 2000);
+  assert.equal(o.fake_checks.held_back_by_noise, 1);
+  assert.equal(o.fake_checks.found_pct, 90);
+  assert.equal(o.fake_checks.miss_rate_by_cut[0].cut, "odd_even_differ");
+  assert.equal(o.fake_checks.miss_rate_by_cut[0].threw_out, 60);
+  assert.equal(o.maybe_list_total, 1);
+  assert.equal(o.recent_flagged[0].tic_id, 8);
+  assert.equal(o.recent_candidates[0].trials.noise_beat, 0);
+
+  const html = await (await skyPage(db)).text();
+  assert.match(html, /How we test for fakes/);
+  assert.match(html, /Maybe list/);
+  assert.match(html, /odd and even dips differ/);
+  assert.match(html, /Noise matched it 0 of 1000 times/);
+});
