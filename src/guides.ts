@@ -634,7 +634,14 @@ export async function trackGuide(db: D1Database, slug: string, event: GuideEvent
  * view = the form seen signed out, click = a sign-in started from it, signup = a job posted.
  */
 export const POST_FUNNEL_SLUG = "web-post";
-export async function trackPostFunnel(db: D1Database, event: GuideEvent, now = Date.now()) {
+/**
+ * Sign-in round trips, counted under the same slug so the funnel shows where
+ * people drop: started (click), came back from the provider (signin_back),
+ * turned it down at the provider (signin_cancel), finished (signin_ok), or hit
+ * an error on our side (signin_fail). Counts every sign-in, not only ones from the form.
+ */
+export type PostFunnelEvent = GuideEvent | "signin_back" | "signin_cancel" | "signin_ok" | "signin_fail";
+export async function trackPostFunnel(db: D1Database, event: PostFunnelEvent, now = Date.now()) {
   const day = new Date(now).toISOString().slice(0, 10);
   try {
     await db
@@ -657,7 +664,9 @@ export async function guideStats(db: D1Database, days = 30, now = Date.now()) {
     .bind(since)
     .all<{ slug: string; event: GuideEvent; n: number }>();
   const by = new Map<string, Record<GuideEvent, number>>();
+  const signin: Record<string, number> = {};
   for (const r of results ?? []) {
+    if (r.slug === POST_FUNNEL_SLUG && String(r.event).startsWith("signin_")) { signin[r.event] = r.n; continue; }
     const row = by.get(r.slug) ?? { view: 0, view_bot: 0, click: 0, click_bot: 0, signup: 0 };
     row[r.event] = r.n;
     by.set(r.slug, row);
@@ -667,7 +676,12 @@ export async function guideStats(db: D1Database, days = 30, now = Date.now()) {
     return { slug, ...c, click_rate: c.view ? Math.round((c.click / c.view) * 1000) / 1000 : null };
   });
   const f = by.get(POST_FUNNEL_SLUG) ?? { view: 0, view_bot: 0, click: 0, click_bot: 0, signup: 0 };
-  const post_funnel = { form_views: f.view, bot_views: f.view_bot, signins_started: f.click, jobs_posted: f.signup };
+  const post_funnel = {
+    form_views: f.view, bot_views: f.view_bot, signins_started: f.click,
+    signins_returned: signin.signin_back ?? 0, signins_cancelled: signin.signin_cancel ?? 0,
+    signins_done: signin.signin_ok ?? 0, signins_failed: signin.signin_fail ?? 0,
+    jobs_posted: f.signup,
+  };
   return { since, guides, post_funnel };
 }
 

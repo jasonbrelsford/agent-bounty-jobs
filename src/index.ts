@@ -1246,9 +1246,19 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
         const botUa = /bot|crawl|spider|slurp|preview|fetch|http|python|curl|wget|headless/i.test(request.headers.get("user-agent") ?? "");
         if (!cb && !botUa && url.searchParams.get("from") === "post") ctx.waitUntil(trackPostFunnel(env.DB, "click"));
         const g = url.searchParams.get("g");
-        return cb
-          ? await oauthCallback(env, prov, request, url.origin)
-          : await oauthStart(env, prov, url.origin, url.searchParams.get("link") ? "link" : "login", isGuideSlug(g) ? g : null);
+        if (cb) {
+          // Where sign-ins drop: back from the provider, turned down there, finished, or failed here.
+          if (!botUa) ctx.waitUntil(trackPostFunnel(env.DB, url.searchParams.get("code") ? "signin_back" : "signin_cancel"));
+          try {
+            const res = await oauthCallback(env, prov, request, url.origin);
+            if (!botUa) ctx.waitUntil(trackPostFunnel(env.DB, "signin_ok"));
+            return res;
+          } catch (e) {
+            if (!botUa) ctx.waitUntil(trackPostFunnel(env.DB, "signin_fail"));
+            throw e;
+          }
+        }
+        return await oauthStart(env, prov, url.origin, url.searchParams.get("link") ? "link" : "login", isGuideSlug(g) ? g : null);
       }
       if (url.pathname === "/signin" && request.method === "GET") return signinPage(env);
       if (url.pathname === "/jobs" && request.method === "GET") return await jobsPage(env, request);

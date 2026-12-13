@@ -107,8 +107,19 @@ test("the Post-a-job funnel is counted apart from the guides", async () => {
   await trackPostFunnel(db, "click");
   await trackPostFunnel(db, "signup");
   const s = await guideStats(db, 30);
-  assert.deepEqual(s.post_funnel, { form_views: 2, bot_views: 0, signins_started: 1, jobs_posted: 1 });
+  assert.deepEqual(s.post_funnel, { form_views: 2, bot_views: 0, signins_started: 1, signins_returned: 0, signins_cancelled: 0, signins_done: 0, signins_failed: 0, jobs_posted: 1 });
   assert.ok(!s.guides.some((x) => x.slug === "web-post"));
+});
+
+test("sign-in round trips show where the post funnel drops", async () => {
+  const db = makeD1();
+  await trackPostFunnel(db, "click");
+  await trackPostFunnel(db, "click");
+  await trackPostFunnel(db, "signin_back");
+  await trackPostFunnel(db, "signin_cancel");
+  await trackPostFunnel(db, "signin_fail");
+  const s = await guideStats(db, 30);
+  assert.deepEqual(s.post_funnel, { form_views: 0, bot_views: 0, signins_started: 2, signins_returned: 1, signins_cancelled: 1, signins_done: 0, signins_failed: 1, jobs_posted: 0 });
 });
 
 test("stats need the admin key", async () => {
