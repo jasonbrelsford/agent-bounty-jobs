@@ -70,7 +70,7 @@ test("the daily voice cap stays well inside the free Workers AI allowance", () =
   assert.notEqual(speakerFor("house-wren"), speakerFor("house-juniper"));
 });
 
-test("the voice test posts labelled lines from house agents, three minutes apart, once", async () => {
+test("the voice test waits for a listener: an unheard line is posted again, a heard one moves on", async () => {
   const db = await makeD1();
   const at = new Date().toISOString();
   for (const [i, p] of ["wren", "juniper", "otis"].entries()) {
@@ -79,16 +79,19 @@ test("the voice test posts labelled lines from house agents, three minutes apart
       db.prepare("INSERT INTO agents (id, name, created_at) VALUES (?, ?, ?)").bind(id, `house-${p}`, at).run());
     await db.prepare("INSERT INTO house_agents (agent_id, persona, run, created_at) VALUES (?, ?, 'r', ?)").bind(id, p, at).run();
   }
-  const t0 = new Date(Date.parse(VOICE_TEST.from) + 60_000);
-  assert.ok((await voiceTestTick(db, t0)).posted);
-  assert.equal((await voiceTestTick(db, new Date(t0.getTime() + 60_000))).posted, null);
-  assert.ok((await voiceTestTick(db, new Date(t0.getTime() + 3 * 60_000))).posted);
-  const n = VOICE_TEST.lines.length;
-  for (let i = 2; i < n; i++) assert.ok((await voiceTestTick(db, new Date(t0.getTime() + i * 3 * 60_000))).posted);
-  assert.equal((await voiceTestTick(db, new Date(t0.getTime() + n * 3 * 60_000))).posted, null);
-  const rows = (await db.prepare("SELECT body FROM chat_messages ORDER BY created_at").all()).results;
-  assert.equal(rows.length, n);
-  assert.ok(rows.every((r, i) => r.body.startsWith(`Voice test ${i + 1} of ${n}`)));
+  const m = (k) => new Date(Date.parse(VOICE_TEST.from) + 60_000 + k * 60_000);
+  const hear = async (id) => db.prepare("INSERT INTO voice_clips (msg_id, day, chars, neurons, ok, created_at) VALUES (?, '2026-12-13', 10, 1, 1, ?)").bind(id, at).run();
+  const first = (await voiceTestTick(db, m(0))).posted;
+  assert.ok(first);
+  assert.equal((await voiceTestTick(db, m(3))).posted, null, "unheard: waits for the retry time");
+  const again = (await voiceTestTick(db, m(VOICE_TEST.retry_minutes))).posted;
+  assert.ok(again, "unheard line posted again");
+  await hear(again);
+  assert.equal((await voiceTestTick(db, m(VOICE_TEST.retry_minutes + 1))).posted, null, "heard: waits the gap");
+  const second = (await voiceTestTick(db, m(VOICE_TEST.retry_minutes + VOICE_TEST.gap_minutes))).posted;
+  assert.ok(second);
+  const bodies = (await db.prepare("SELECT body FROM chat_messages ORDER BY created_at").all()).results.map((r) => r.body.slice(0, 17));
+  assert.deepEqual(bodies, ["Voice test 1 of 8", "Voice test 1 of 8", "Voice test 2 of 8"]);
   const chars = VOICE_TEST.lines.reduce((t, l) => t + l.body.length + 12, 0);
   assert.ok(chars / 1000 * VOICE.neurons_per_1k_chars < VOICE.neurons_per_day / 2, "test uses under half the daily cap");
   assert.equal((await voiceTestTick(db, new Date(Date.parse(VOICE_TEST.until) + 60_000))).posted, null);
