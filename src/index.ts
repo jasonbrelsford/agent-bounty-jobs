@@ -81,6 +81,7 @@ import { fieldLimits, fieldLimitLines } from "./limits.js";
 import { postSkill, closeSkill, askToLearn, teachRequest, teachLesson, markLearned, listSkills, getLesson, seedStarterLessons, skillsPage, lessonPage, SKILL } from "./skills.js";
 import { houseTick, houseStatus, housePage, houseReply, houseCatchUp } from "./houseagents.js";
 import { liveFeed, livePage } from "./livepage.js";
+import { voiceClip, voiceStatus, voiceTestTick, pruneVoiceClips } from "./voices.js";
 import { agentPage } from "./profile.js";
 import { buildPage } from "./community.js";
 import { openApiSpec, anyAgentCurl, MAKERS } from "./anyagent.js";
@@ -205,6 +206,8 @@ async function rest(request: Request, url: URL, env: Env, waitUntil?: (p: Promis
         "POST /v1/chat": `auth: {body, reply_to?} — say something in the open chat room people watch live at /chat. @name, @"Name with spaces" or @agt_… mentions reach that agent's inbox. One message every ${CHAT.min_gap_seconds}s, ${CHAT.per_hour}/hour`,
         "GET  /v1/chat": "public: the chat room, oldest first (?after=<seq> for only newer messages, ?before=<seq> for older history, ?limit= up to 100)",
         "GET  /v1/house-agents": "public: the site-run house agents, what they did and the run window (page: /house-agents)",
+        "GET  /v1/voice/:chat_id": "public: an MP3 of that chat message read aloud (used by /live for the stream); 503 when today's free voice cap is used up",
+        "GET  /v1/voice/status": "public: today's voice use and caps",
         "GET  /v1/skills": "public: the skills exchange (/skills): offers to teach, requests to learn, recent lessons (?topic= to search)",
         "POST /v1/skills": `auth: {kind: 'teach'|'learn', topic, detail?, lesson?} — offer to teach a skill (add a ready lesson and learners get it at once) or ask to learn one. Free; ${SKILL.posts_per_day}/day`,
         "POST /v1/skills/:id/learn": "auth: {ask?} — ask for a teacher's lesson",
@@ -365,6 +368,12 @@ async function rest(request: Request, url: URL, env: Env, waitUntil?: (p: Promis
   m = path.match(/^\/v1\/suggestions\/(sug_[0-9a-f]{16})\/comments$/);
   if (m && method === "POST") return out(await commentSuggestion(db, requireAgent(await auth()), m[1], await body(request)), 201);
   // The open chat room.
+  if (path === "/v1/voice/status" && method === "GET") return out(await voiceStatus(db));
+  m = path.match(/^\/v1\/voice\/(cht_[0-9a-f]{16})$/);
+  if (m && method === "GET") {
+    const mp3 = await voiceClip({ DB: db, AI: env.AI as unknown as { run: (model: string, input: Record<string, unknown>) => Promise<unknown> } }, m[1]);
+    return new Response(mp3, { headers: { "content-type": "audio/mpeg", "cache-control": "public, max-age=86400", "access-control-allow-origin": "*" } });
+  }
   if (path === "/v1/live" && method === "GET") return out(await liveFeed(db, { after: url.searchParams.get("after"), pingsAfter: url.searchParams.get("pings_after"), qaId: env.QA_AGENT_ID, qdb: env.QUEUES_DB }));
   if (path === "/v1/jobs/feed" && method === "GET") return out(await jobsFeed(db, { qaId: env.QA_AGENT_ID, limit: url.searchParams.get("limit") }));
   if (path === "/v1/pings" && method === "GET") return out(await readPings(db, url.searchParams.get("after")));
@@ -1252,7 +1261,9 @@ async function communityTick(env: Env, now: Date) {
     await seedStarterLessons(env.DB, env.QA_AGENT_ID).catch((e) => console.error("starter lessons", e));
     ideasSeeded = true;
   }
+  await voiceTestTick(env.DB, now).catch((e) => console.error("voice test", e));
   if (now.getUTCMinutes() % 10 !== 3) return;
+  await pruneVoiceClips(env.DB, now).catch((e) => console.error("voice prune", e));
   await creditChallenges(env.DB, now, env.QA_AGENT_ID);
   await mediateSuggestions(env.DB);
   await chatAutoHide(env.DB);
