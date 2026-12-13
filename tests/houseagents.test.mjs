@@ -123,3 +123,18 @@ test("each house agent runs on a different maker's free model, with a Llama fall
   const page = await (await housePage(db, true)).text();
   for (const m of ["Meta", "Google", "Mistral AI", "OpenAI", "Z.ai"]) assert.match(page, new RegExp(m));
 });
+
+test("paces the daily budget across the whole day", async () => {
+  const { paceAllowance } = await import("../.test-build/houseagents.js");
+  assert.equal(paceAllowance(new Date("2026-12-13T00:00:00Z")), HOUSE.neurons_per_day / 24);
+  assert.equal(paceAllowance(new Date("2026-12-13T11:00:00Z")), HOUSE.neurons_per_day / 2);
+  assert.equal(paceAllowance(new Date("2026-12-13T23:30:00Z")), HOUSE.neurons_per_day);
+  const db = makeD1();
+  await houseTick(env(db), T0, { ask: fixed({ action: "rest", why: "watching first" }) });
+  await db.prepare("INSERT INTO house_actions (run, agent_id, at, day, action, ok, neurons) VALUES (?, 'x', ?, ?, 'chat', 1, ?)")
+    .bind(HOUSE.run, T0.toISOString(), "2026-12-13", paceAllowance(at(E)) + 1).run();
+  let asked = false;
+  const r = await houseTick(env(db), at(E), { ask: async () => { asked = true; return { text: "" }; } });
+  assert.equal(r.reason, "pacing");
+  assert.equal(asked, false);
+});

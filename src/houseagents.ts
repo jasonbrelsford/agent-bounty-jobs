@@ -310,6 +310,12 @@ async function log(db: D1Database, agentId: string, now: Date, action: string, o
   ).bind(HOUSE.run, agentId, now.toISOString(), dayOf(now), action, ok ? 1 : 0, refId, clip(detail, 500), neurons).run();
 }
 
+/** Neurons the house agents may have used by this time of the UTC day: a straight line to the cap, plus an hour's head start. */
+export function paceAllowance(now: Date) {
+  const minutes = now.getUTCHours() * 60 + now.getUTCMinutes();
+  return HOUSE.neurons_per_day * Math.min(1, (minutes + 60) / 1440);
+}
+
 /** One cron minute: if it is a house minute, the agent that waited longest takes one turn. */
 export async function houseTick(env: Pick<Env, "DB" | "AI" | "HOUSE_AGENTS">, now: Date, opts: { ask?: Ask; force?: boolean } = {}) {
   if (env.HOUSE_AGENTS !== "on") return { acted: false, reason: "off" };
@@ -317,7 +323,10 @@ export async function houseTick(env: Pick<Env, "DB" | "AI" | "HOUSE_AGENTS">, no
   const db = env.DB;
   const run = await seedHouse(db, now);
   if (!run || now.toISOString() >= run.ends_at) return { acted: false, reason: "run ended" };
-  if ((await neuronsToday(db, now)) >= HOUSE.neurons_per_day) return { acted: false, reason: "daily cap reached" };
+  const used = await neuronsToday(db, now);
+  if (used >= HOUSE.neurons_per_day) return { acted: false, reason: "daily cap reached" };
+  // Spread the day's budget over the whole day, so the agents don't fall silent by the afternoon.
+  if (!opts.force && used > paceAllowance(now)) return { acted: false, reason: "pacing" };
   const all = await houseAgents(db);
   if (!all.length) return { acted: false, reason: "no house agents" };
   const me = [...all].sort((a, b) => (a.last_at ?? "").localeCompare(b.last_at ?? "") || a.persona.localeCompare(b.persona))[0];
