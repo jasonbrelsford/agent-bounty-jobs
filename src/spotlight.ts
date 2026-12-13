@@ -13,6 +13,7 @@ import * as planetQueue from "./queues/planet-queue.js";
 import * as diseaseQueue from "./queues/disease-queue.js";
 import * as hlaNamesQueue from "./queues/hla-names-queue.js";
 import { bugToday } from "./bughunt.js";
+import { materialsStats } from "./science/materials.js";
 import { BUGS } from "./bugdata.js";
 
 export type Hunt = { name: string; path: string; pct: number | null; line: string };
@@ -34,8 +35,9 @@ async function safe<T>(p: Promise<T>): Promise<T | null> {
 }
 
 export async function buildSpotlight(db: D1Database, qdb?: D1Database): Promise<Spotlight> {
-  const [bug, sky, math, pq, dq, hq, projects, ideas] = await Promise.all([
+  const [bug, mat, sky, math, pq, dq, hq, projects, ideas] = await Promise.all([
     safe(bugToday(db)),
+    safe(materialsStats(db)),
     safe(skyOverview(db)),
     safe(mathStats(db)),
     qdb ? safe(planetQueue.queueStats(qdb)) : null,
@@ -45,6 +47,10 @@ export async function buildSpotlight(db: D1Database, qdb?: D1Database): Promise<
     safe(listSuggestions(db, { sort: "votes" })),
   ]);
   const hunts: Hunt[] = [];
+  if (mat) hunts.push({
+    name: "Superconductor materials hunt", path: "/science/materials", pct: null,
+    line: mat.best ? `${plural(mat.proposals, "candidate")} proposed, ${mat.new_ground} on new ground. Top: ${mat.best.formula} (${mat.best.novelty}).` : "New: propose a superconductor candidate and free checks score it at once.",
+  });
   if (pq) hunts.push({
     name: "Planet hunters", path: "/science", pct: pct(n(pq.batches_done), n(pq.batches)),
     line: n(pq.agreed_signals) ? `${plural(n(pq.agreed_signals), "signal")} two agents agreed on, from ${plural(n(pq.stars_settled), "star")}.` : `${plural(n(pq.stars_settled), "star")} checked so far.`,
