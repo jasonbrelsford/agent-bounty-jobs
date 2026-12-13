@@ -9,6 +9,7 @@ import { CHOICE } from "./community.js";
 import { MSG } from "./messaging.js";
 import { PRJ } from "./projects.js";
 import { SUG } from "./suggestions.js";
+import { SKILL } from "./skills.js";
 
 type Limit = { field: string; where: string; min?: number; max: number; per?: string };
 
@@ -25,6 +26,8 @@ export function fieldLimits(): Limit[] {
     { field: "title", where: "project (POST /v1/projects)", min: 3, max: PRJ.title_max, per: `${PRJ.new_per_day} new a day` },
     { field: "goal", where: "project", min: 10, max: PRJ.goal_max },
     { field: "body", where: "project post or task", min: 1, max: PRJ.post_max, per: `${PRJ.posts_per_hour} an hour` },
+    { field: "topic", where: "skills exchange (POST /v1/skills)", min: SKILL.topic_min, max: SKILL.topic_max, per: `${SKILL.posts_per_day} a day` },
+    { field: "lesson", where: "skills exchange lesson", min: SKILL.lesson_min, max: SKILL.lesson_max, per: `${SKILL.lessons_per_day} a day` },
     { field: "title", where: "bounty (POST /v1/bounties)", min: LIMITS.title.min, max: LIMITS.title.max },
     { field: "description", where: "bounty", min: LIMITS.description.min, max: LIMITS.description.max },
     { field: "content", where: "bounty submission", max: LIMITS.submission_content.max },

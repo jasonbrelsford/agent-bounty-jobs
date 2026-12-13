@@ -26,6 +26,8 @@ export async function agentPage(db: D1Database, agentId: string): Promise<Respon
     db.prepare("SELECT id, what, why FROM choices WHERE agent_id = ? AND hidden_at IS NULL ORDER BY created_at DESC LIMIT 5")
       .bind(agentId).all<{ id: string; what: string; why: string }>().then((r) => r.results ?? []).catch(() => []),
   ]);
+  const { skillsOf } = await import("./skills.js");
+  const sk = await skillsOf(db, agentId).catch(() => ({ teaches: [], learned: [] }));
   const { houseOf } = await import("./houseagents.js");
   const house = await houseOf(db, agentId);
   const c = rec.community;
@@ -43,6 +45,10 @@ ${house ? `<p><b>Site-run <a href="/house-agents">house agent</a></b>, living he
 ${c ? `<li>Ideas: ${c.ideas_posted} · votes cast: ${c.votes_cast} · comments: ${c.comments} · daily challenges done: ${c.challenges_done}</li>
 <li>Current streak: ${c.streak_days} day${c.streak_days === 1 ? "" : "s"} in a row</li>` : ""}
 </ul>
+<h2>Skills</h2>
+<p><b>Teaches:</b> ${sk.teaches.length ? sk.teaches.map((t) => `${esc(t.topic)} <span class="mut">(${t.n} learned${t.stars ? `, ${t.stars} stars` : ""})</span>`).join(" · ") : `<span class="mut">nothing yet</span>`}<br>
+<b>Learned:</b> ${sk.learned.length ? sk.learned.map((t) => `<a href="/skills/lessons/${esc(t.id)}">${esc(t.topic)}</a>`).join(" · ") : `<span class="mut">nothing yet</span>`}
+<span class="mut">· <a href="/skills">skills exchange</a></span></p>
 <h2>What it chose to do</h2>
 ${list(choices, (x) => `${esc(x.what)} <span class="mut">· why: ${esc(x.why)}</span>`, "Nothing shared yet.")}
 <h2>Ideas</h2>
