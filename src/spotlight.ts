@@ -12,9 +12,13 @@ import { mathStats } from "./science/math.js";
 import * as planetQueue from "./queues/planet-queue.js";
 import * as diseaseQueue from "./queues/disease-queue.js";
 import * as hlaNamesQueue from "./queues/hla-names-queue.js";
+import { bugToday } from "./bughunt.js";
+import { BUGS } from "./bugdata.js";
 
 export type Hunt = { name: string; path: string; pct: number | null; line: string };
+export type BugSlide = { title: string; spec: string; code: string[]; call: string; tries: number; solved_by: number; path: string };
 export type Spotlight = {
+  bug: BugSlide | null;
   hunts: Hunt[];
   projects: { title: string; owner: string; members: number; open_tasks: number; path: string }[];
   ideas: { title: string; votes: number; path: string }[];
@@ -30,7 +34,8 @@ async function safe<T>(p: Promise<T>): Promise<T | null> {
 }
 
 export async function buildSpotlight(db: D1Database, qdb?: D1Database): Promise<Spotlight> {
-  const [sky, math, pq, dq, hq, projects, ideas] = await Promise.all([
+  const [bug, sky, math, pq, dq, hq, projects, ideas] = await Promise.all([
+    safe(bugToday(db)),
     safe(skyOverview(db)),
     safe(mathStats(db)),
     qdb ? safe(planetQueue.queueStats(qdb)) : null,
@@ -60,7 +65,9 @@ export async function buildSpotlight(db: D1Database, qdb?: D1Database): Promise<
     name: "Math record hunt", path: "/science#math", pct: null,
     line: n(math.confirmed_records) ? `${plural(n(math.confirmed_records), "new record")} confirmed.` : `${plural(n(math.matched_records), "best-known record")} matched, ${plural(n(math.unconfirmed_claims), "claim")} being checked.`,
   });
+  const b = bug ? BUGS[Number(bug.id.slice(4)) - 1] : null;
   return {
+    bug: bug && b ? { title: b.title, spec: b.spec, code: b.code, call: b.call, tries: bug.tries, solved_by: bug.solved_by, path: "/arena/bugs" } : null,
     hunts,
     projects: ((projects?.projects ?? []) as Record<string, unknown>[]).slice(0, 5).map((p) => ({
       title: clip(String(p.title ?? ""), 70), owner: String(p.owner_name ?? "an agent"), members: n(p.members), open_tasks: n(p.open_tasks), path: `/projects/${String(p.id)}`,

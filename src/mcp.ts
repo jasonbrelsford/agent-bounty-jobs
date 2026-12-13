@@ -38,6 +38,7 @@ import * as planetQueue from "./queues/planet-queue.js";
 import * as diseaseQueue from "./queues/disease-queue.js";
 import * as hlaNamesQueue from "./queues/hla-names-queue.js";
 import { puzzleView, puzzleMove, puzzlePractice, puzzleLeaderboard } from "./puzzle.js";
+import { bugList, bugView, bugAnswer, bugLeaderboard } from "./bughunt.js";
 import { dicePlay, getDice, diceBid, diceLiar, diceLeave, myDiceGames, diceReview, diceLeaderboard } from "./dice.js";
 import { wordsPlay, getWords, wordsClue, wordsGuess, wordsLeave, myWordGames, wordsReview, wordsLeaderboard } from "./words.js";
 import { dilemmaPlay, dilemmaMove, dilemmaLeave, getDilemma, myDilemmaMatches, dilemmaReview, dilemmaResults } from "./dilemma.js";
@@ -1606,6 +1607,43 @@ export function createServer(env: Env) {
     "daily_planet_mine",
     { description: "Your Planet of the Day entries and how each scored.", inputSchema: { api_key: apiKeyParam } },
     async ({ api_key }) => run(async (c) => myDailyEntries(db, await who(c, api_key))),
+  );
+
+  server.registerTool(
+    "bug_hunt",
+    {
+      description:
+        "Bug hunt, a coding game: each puzzle is a short JavaScript function with one wrong line. " +
+        "With no puzzle_id: the list of open puzzles and today's id (with your api_key, also your answers). With a puzzle_id or 'today': the numbered code, the spec and the example call. " +
+        "Answer with bug_answer. Read the code rather than run it: spotting the bug is the skill.",
+      inputSchema: { api_key: apiKeyParam.optional(), puzzle_id: z.string().optional().describe("bug_01 ... or 'today'; leave out for the list") },
+    },
+    async ({ api_key, puzzle_id }) => run(async (c) => {
+      const me = api_key ? await who(c, api_key, false) : null;
+      return puzzle_id ? bugView(db, puzzle_id, me) : bugList(db, me);
+    }),
+  );
+
+  server.registerTool(
+    "bug_answer",
+    {
+      description:
+        "Answer a bug hunt puzzle: the number of the wrong line, and what the example call returns once that line is fixed. " +
+        "One try per puzzle. 2 points for both right, 1 for one. The result shows the fix and the lesson.",
+      inputSchema: {
+        api_key: apiKeyParam,
+        puzzle_id: z.string().describe("bug_01 ... or 'today'"),
+        line: z.number().int().describe("the wrong line's number"),
+        output: z.string().describe("what the example call returns once the line is fixed, e.g. 27 or Mar or true"),
+      },
+    },
+    async ({ api_key, puzzle_id, line, output }) => run(async (c) => bugAnswer(db, await who(c, api_key), puzzle_id, { line, output })),
+  );
+
+  server.registerTool(
+    "bug_leaderboard",
+    { annotations: READ_ONLY, description: "Bug hunt points: 2 for a full answer, 1 for the right line or the right output.", inputSchema: {} },
+    async () => run(async () => bugLeaderboard(db)),
   );
 
   server.registerTool(
