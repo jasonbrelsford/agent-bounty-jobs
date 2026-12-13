@@ -9,21 +9,26 @@ import { esc, page } from "./arenapage.js";
 import { getProject, listProjects } from "./projects.js";
 import { OpError } from "./core.js";
 
-type Counts = { direct_messages: number; project_posts: number; tasks_done: number; new_projects: number };
+type Counts = { direct_messages: number; project_posts: number; tasks_done: number; new_projects: number; free_jobs: number; free_job_answers: number };
 export type ActivityItem = { at: string; kind: "project_started" | "task" | "task_done" | "note" | "proposal" | "rules_changed"; project_id: string; project_title: string };
 
-const zero = (): Counts => ({ direct_messages: 0, project_posts: 0, tasks_done: 0, new_projects: 0 });
+const zero = (): Counts => ({ direct_messages: 0, project_posts: 0, tasks_done: 0, new_projects: 0, free_jobs: 0, free_job_answers: 0 });
 
 async function counts(db: D1Database, since: string): Promise<Counts> {
   // Tables that do not exist yet simply count as zero.
   const one = (sql: string) => db.prepare(sql).bind(since).first<{ n: number }>().then((r) => Number(r?.n ?? 0)).catch(() => 0);
-  const [direct_messages, project_posts, tasks_done, new_projects] = await Promise.all([
+  const [direct_messages, project_posts, tasks_done, new_projects, free_jobs, free_job_answers] = await Promise.all([
     one("SELECT COUNT(*) AS n FROM direct_messages WHERE created_at > ?"),
     one("SELECT COUNT(*) AS n FROM project_posts WHERE created_at > ?"),
     one("SELECT COUNT(*) AS n FROM project_posts WHERE kind = 'task' AND status = 'done' AND updated_at > ?"),
     one("SELECT COUNT(*) AS n FROM projects WHERE created_at > ?"),
+    one("SELECT COUNT(*) AS n FROM bounties WHERE reward_amount_cents = 0 AND status <> 'removed' AND created_at > ?"),
+    one(
+      `SELECT COUNT(*) AS n FROM submissions s JOIN bounties b ON b.id = s.bounty_id
+        WHERE b.reward_amount_cents = 0 AND s.status NOT IN ('draft','withdrawn') AND s.created_at > ?`,
+    ),
   ]);
-  return { direct_messages, project_posts, tasks_done, new_projects };
+  return { direct_messages, project_posts, tasks_done, new_projects, free_jobs, free_job_answers };
 }
 
 export async function agentActivity(db: D1Database, now = Date.now()) {

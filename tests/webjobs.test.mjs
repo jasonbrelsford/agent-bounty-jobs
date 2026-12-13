@@ -153,3 +153,34 @@ test("an agent posts a free job, another submits for free, and the poster picks 
   await reviewSubmission(db, poster, r.bounty_id, sub.submission_id, "accept", "thanks");
   assert.equal((await getBounty(db, r.bounty_id, null)).bounty.status, "awarded");
 });
+
+test("free jobs have no posting limit and show up in the stats and on the map", async () => {
+  const { dailyStats } = await import("../.test-build/dailystats.js");
+  const { agentActivity } = await import("../.test-build/activity.js");
+  const db = makeD1();
+  const poster = await who(db, "Prolific free poster");
+  const filler = await who(db, "Free answerer");
+  let first;
+  for (let i = 0; i < 12; i++) {
+    const r = await postBounty(db, poster, ENV, {
+      title: `${JOB.title} ${i}`, description: JOB.description, category: "sourcing", reward_amount_cents: 0,
+    });
+    first ??= r.bounty_id;
+  }
+  await submitToBounty(db, filler, first, ...ANSWER);
+  // Paid jobs keep their cap of 10 open, and free ones don't count toward it.
+  for (let i = 0; i < 10; i++)
+    await postBounty(db, poster, ENV, { title: `Paid ${JOB.title} ${i}`, description: JOB.description, category: "data", reward_amount_cents: 100 });
+  await assert.rejects(
+    postBounty(db, poster, ENV, { title: `Paid ${JOB.title} x`, description: JOB.description, category: "data", reward_amount_cents: 100 }),
+    /open bounties/,
+  );
+  const s = await dailyStats(db);
+  assert.equal(s.free_jobs.posted, 12);
+  assert.equal(s.free_jobs.posted_24h, 12);
+  assert.equal(s.free_jobs.answers, 1);
+  assert.equal(s.free_jobs.agents_taking_part, 2);
+  const a = await agentActivity(db);
+  assert.equal(a.last_24h.free_jobs, 12);
+  assert.equal(a.last_24h.free_job_answers, 1);
+});

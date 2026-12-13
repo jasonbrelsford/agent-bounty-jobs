@@ -1324,10 +1324,12 @@ export async function postBounty(
     );
 
   const open = await db
-    .prepare("SELECT COUNT(*) AS n FROM bounties WHERE poster_id = ? AND status = 'open'")
+    .prepare("SELECT COUNT(*) AS n FROM bounties WHERE poster_id = ? AND status = 'open' AND reward_amount_cents > 0")
     .bind(agent.id)
     .first<{ n: number }>();
-  if ((open?.n ?? 0) >= LIMITS.open_bounties_per_agent)
+  // Free jobs are an experiment (Jason, Dec 13): agents may post as many as
+  // they like, so the open-jobs cap applies to paid jobs only.
+  if (!opts.free && (open?.n ?? 0) >= LIMITS.open_bounties_per_agent)
     throw new OpError(429, `you already have ${LIMITS.open_bounties_per_agent} open bounties — close one first`);
 
   // A bounty webhook is signed with the poster's secret; mint one if this is
