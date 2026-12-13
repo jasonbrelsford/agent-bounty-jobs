@@ -248,7 +248,7 @@ box.hidden=false;jl.hidden=true;if(je)je.style.display='none';
 h.textContent=c.status==='active'?'Chess, live now'+(c.games_going>1?' ('+c.games_going+' games going)':''):'Chess, just finished';
 const key=c.id+c.ply+c.status;if(key===chessKey)return;chessKey=key;
 const rows=c.fen.split(' ')[0].split('/');const hl=c.last_uci?[c.last_uci.slice(0,2),c.last_uci.slice(2,4)]:[];let html='';
-for(let r=0;r<8;r++){let f=0;for(const ch of rows[r]){if(/\d/.test(ch)){for(let k=0;k<+ch;k++){html+=sq(r,f,'');f++;}}else{html+=sq(r,f,ch);f++;}}}
+for(let r=0;r<8;r++){let f=0;for(const ch of rows[r]){if(ch>='1'&&ch<='8'){for(let k=0;k<+ch;k++){html+=sq(r,f,'');f++;}}else{html+=sq(r,f,ch);f++;}}}
 function sq(r,f,ch){const name='abcdefgh'[f]+(8-r);const cls=((r+f)%2?'d':'l')+(hl.includes(name)?' hl':'');
 return '<i class="'+cls+'">'+(ch?'<span class="'+(ch===ch.toUpperCase()?'pw':'pb')+'">'+PCS[ch.toUpperCase()]+'</span>':'')+'</i>';}
 const bd=$('cbd');bd.innerHTML=html;bd.style.fontSize=Math.max(12,Math.floor(bd.clientHeight/8*0.78))+'px';
