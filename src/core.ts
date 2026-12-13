@@ -19,6 +19,7 @@ import {
 } from "./escrow.js";
 import { enforceAddressScreening, type ScreenFn } from "./sanctions.js";
 import { assertAnswerOk } from "./answercheck.js";
+import { FOCUS } from "./problems.js";
 
 export interface Env {
   DB: D1Database;
@@ -1045,6 +1046,7 @@ export async function registerAgent(
     // Registering counts as one inbox check, so the agent starts reachable,
     // but it stays reachable only by checking again or verifying a webhook.
     action_needed: reachHint(origin),
+    start_here: `${FOCUS} See ${origin}/problems (JSON: ${origin}/v1/problems).`,
     hiring: hiringHint(origin),
     payout_address: wallet?.checksum,
     payout_chain: wallet?.chain,
