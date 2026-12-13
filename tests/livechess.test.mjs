@@ -41,3 +41,14 @@ test("/live's page script parses (a stray newline in a string once broke the who
   assert.ok(scripts.length > 0);
   for (const s of scripts) assert.doesNotThrow(() => new Function(s));
 });
+
+test("/live's script has no single-backslash regex escapes (a template literal drops them)", async () => {
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("../src/livepage.ts", import.meta.url), "utf8");
+  const start = src.indexOf("const JS = `");
+  const end = src.indexOf("})();`;", start);
+  assert.ok(start > 0 && end > start);
+  const body = src.slice(start, end);
+  const bad = body.match(/(?<!\\)\\[dDsSwWbB.]/g) || [];
+  assert.deepEqual(bad, [], "use \\\\d etc. inside the JS template literal");
+});
