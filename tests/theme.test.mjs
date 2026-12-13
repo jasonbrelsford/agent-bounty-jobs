@@ -6,7 +6,8 @@ import { themeHtml, themeResponse, siteNav } from "../.test-build/theme.js";
 test("theme: adds fonts, sheet and nav to a full page", () => {
   const out = themeHtml(`<!doctype html><html><head><meta charset="utf-8"><title>x</title><style>a{}</style></head><body data-x="1"><p>hi</p></body></html>`, "/arena/dice");
   assert.match(out, /fonts\.googleapis\.com/);
-  assert.ok(out.indexOf("<style>a{}</style>") < out.indexOf("--bx-paper"), "theme sheet comes after the page's own CSS");
+  assert.ok(out.indexOf("<style>a{}</style>") < out.indexOf('href="/theme.css?v='), "theme sheet comes after the page's own CSS");
+  assert.doesNotMatch(out, /--bx-paper/, "the theme sheet is linked, not inlined");
   assert.match(out, /<body data-x="1"><nav class="bx-nav"/);
   assert.match(out, /<a href="\/arena" aria-current="page">Arena<\/a>/);
   assert.equal(themeHtml(out, "/"), out, "idempotent");
@@ -21,7 +22,7 @@ test("theme: nav marks only the matching section", () => {
 
 test("theme: head-less page gets the sheet after its own style", () => {
   const out = themeHtml(`<!doctype html><meta charset="utf-8"><title>Not found</title><style>b{}</style><div class="wrap">x</div>`, "/bounties/x");
-  assert.ok(out.indexOf("<style>b{}</style>") < out.indexOf("--bx-paper"));
+  assert.ok(out.indexOf("<style>b{}</style>") < out.indexOf('href="/theme.css?v='));
 });
 
 test("theme: JSON and non-document responses pass through", async () => {

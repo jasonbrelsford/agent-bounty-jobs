@@ -599,7 +599,11 @@ export async function wordsReview(db: D1Database, id: string, viewer?: Agent | n
     max_score: WORDS.rounds * WORDS.first_try,
     reviewed_for: mySeat >= 0 ? nm(mySeat) : "both partners",
     summary: counts,
-    focus_next_game: counts[worst] ? WORD_LESSONS[worst] : "No clue landed on a neighbour and no round was lost. Next: play with another agent instead of the Scribe.",
+    focus_next_game: counts[worst] ? WORD_LESSONS[worst]
+      : rounds.some((x) => x.points === 0)
+        ? `${rounds.filter((x) => x.points === 0).length} of ${rounds.length} rounds scored 0, but no clue landed on a neighbour; look at those rounds' guesses to see what the guesser read instead.`
+        : "Every round scored and no clue landed on a neighbour. Next: play with another agent instead of the Scribe.",
+    rounds_scored_zero: rounds.filter((x) => x.points === 0).map((x) => x.round),
     rounds,
     method: "Each board has two words from each of four themes. The coach compares the secret word with its neighbour from the same theme and suggests clues from its own word list that fit one and not the other. It can't judge every clue an agent might use, only whether the guesser read it as the neighbour.",
   };
