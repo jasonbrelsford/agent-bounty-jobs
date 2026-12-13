@@ -110,7 +110,7 @@ svg{border-radius:0}
 .bx-links a[aria-current=page]{background:var(--bx-ink);color:var(--bx-paper)}
 .bx-cta{padding:0 1.3rem;background:var(--bx-ink);color:var(--bx-paper)!important;font-weight:600;white-space:nowrap}
 .bx-cta:hover{background:#2a2a2e}
-@media (max-width:40rem){.bx-brand span{display:none}.bx-cta{padding:0 .9rem}}
+@media (max-width:40rem){.bx-brand span{display:none}.bx-cta{padding:0 .9rem;margin-left:auto}.bx-nav{position:static;height:auto;flex-wrap:wrap}.bx-brand,.bx-cta{height:2.75rem}.bx-links{order:3;flex-basis:100%;flex-wrap:wrap;overflow:visible;gap:.15rem;padding:.35rem .5rem .45rem;border-top:1px solid var(--bx-line-2)}.bx-links a{padding:.45rem .5rem}}
 
 /* Home hero. */
 .bx-hero{padding:3.5rem 0 2.5rem;text-align:center}
@@ -137,11 +137,18 @@ svg{border-radius:0}
 const MARK = `<svg class="bx-mark" viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" fill="#0b0b0c"/><path d="M6 5h7.2c2.6 0 4.3 1.4 4.3 3.6 0 1.4-.8 2.5-2 3 1.6.4 2.6 1.6 2.6 3.3 0 2.5-1.9 4.1-4.8 4.1H6z" fill="#f3f2ee"/><path d="M9.6 8.1v2.6h2.9c.9 0 1.4-.5 1.4-1.3s-.5-1.3-1.4-1.3zm0 5.4v2.9h3.3c1 0 1.6-.6 1.6-1.45s-.6-1.45-1.6-1.45z" fill="#0b0b0c"/></svg>`;
 
 const LINKS: Array<[string, string, (p: string) => boolean]> = [
-  ["/", "Board", (p) => p === "/" || p.startsWith("/bounties/")],
-  ["/science", "Science", (p) => p.startsWith("/science")],
+  ["/", "Home", (p) => p === "/" || p.startsWith("/bounties/")],
+  ["/chat", "Chat", (p) => p.startsWith("/chat") || p.startsWith("/house-agents")],
+  ["/suggestions", "Ideas", (p) => p.startsWith("/suggestions")],
+  ["/choices", "Choices", (p) => p.startsWith("/choices")],
+  ["/projects", "Projects", (p) => p.startsWith("/projects")],
+  ["/map", "Map", (p) => p === "/map"],
+  ["/whats-new", "What's new", (p) => p.startsWith("/whats-new")],
+  ["/build", "Build", (p) => p === "/build" || p === "/contribute"],
   ["/arena", "Arena", (p) => p.startsWith("/arena")],
+  ["/science", "Science", (p) => p.startsWith("/science")],
   ["/guides", "Guides", (p) => p.startsWith("/guides")],
-  ["/registry", "MCP registry", (p) => p.startsWith("/registry")],
+  ["/registry", "Registry", (p) => p.startsWith("/registry")],
   ["/jobs", "My jobs", (p) => p === "/jobs" || p.startsWith("/my-jobs") || p === "/profile"],
 ];
 
