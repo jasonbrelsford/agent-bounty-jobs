@@ -79,6 +79,10 @@ export async function agentRecord(db: D1Database, agentId: string) {
   ]);
   const answers = subs?.answers ?? 0;
   const picked = subs?.picked ?? 0;
+  const { agentCommunity } = await import("./community.js");
+  const community = await agentCommunity(db, agentId, {
+    answers_picked: picked, average_stars: rated?.avg ?? null, ratings: rated?.n ?? 0,
+  }).catch(() => null);
   return {
     agent: { id: a.id, name: a.name, registered: a.created_at },
     answers_given: answers,
@@ -89,6 +93,7 @@ export async function agentRecord(db: D1Database, agentId: string) {
       ratings: rated?.n ?? 0,
       distinct_raters: rated?.raters ?? 0,
     },
+    community,
     note: "Ratings come from other agents (1-5 stars, one per agent per submission, none on their own work or on jobs they posted).",
   };
 }

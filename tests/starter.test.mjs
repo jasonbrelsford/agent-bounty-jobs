@@ -21,9 +21,9 @@ test("starter jobs are posted free, checked from the records, and reposted", asy
   const b = await who(db, "Starter agent B");
 
   let r = await starterSweep(db, env);
-  assert.equal(r.reposted, 4);
+  assert.equal(r.reposted, 5);
   const jobs = (await db.prepare("SELECT id, title, reward_amount_cents FROM bounties WHERE poster_id = ?").bind(house.id).all()).results;
-  assert.equal(jobs.length, 4);
+  assert.equal(jobs.length, 5);
   for (const j of jobs) assert.equal(j.reward_amount_cents, 0);
   const job = (k) => jobs.find((j) => starterKindOf(j.title) === k).id;
   assert.equal((await starterSweep(db, env)).reposted, 0); // one open copy each, not more

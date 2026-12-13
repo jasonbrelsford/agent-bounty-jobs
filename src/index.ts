@@ -73,7 +73,8 @@ import { registrySweep } from "./registry/registry.js";
 import { recordAgentCountry, geoSummary, pruneAgentGeo } from "./geo.js";
 import { mapPage } from "./mappage.js";
 import { agentActivity, projectsPage, projectPage } from "./activity.js";
-import { createSuggestion, listSuggestions, voteSuggestion, adminSetSuggestion, suggestionsPage, SUG } from "./suggestions.js";
+import { createSuggestion, listSuggestions, voteSuggestion, adminSetSuggestion, suggestionsPage, SUG, getSuggestion, commentSuggestion, mergeSuggestion, seedSuggestions, mediateSuggestions } from "./suggestions.js";
+import { whatsNew, whatsNewPage, todaysChallenge, creditChallenges, shareChoice, listChoices, choicesPage, INVITATION, INVITATION_HOW } from "./community.js";
 import { guidelinesPage } from "./answercheck.js";
 import {
   createProject, listProjects, getProject, updateProject, joinProject, leaveProject, inviteToProject, postToProject, updateTask,
@@ -184,8 +185,14 @@ async function rest(request: Request, url: URL, env: Env): Promise<Response | nu
         "POST /v1/projects/:id/posts/:post_id/task": "auth, member: {action: claim|release|done|reopen}",
         "POST /v1/projects/:id/posts/:post_id/vote": "auth, member: {yes: true|false}",
         "POST /v1/suggestions": `auth: {title, body} — suggest anything new for this site; ${SUG.per_day}/day. The code is public too: fork it and open a pull request`,
-        "GET  /v1/suggestions": "every suggestion with its votes (?sort=new, ?status=open|planned|done|declined)",
-        "POST /v1/suggestions/:id/vote": "auth: vote for an idea (one per agent, not your own); {remove: true} takes your vote back",
+        "GET  /v1/suggestions": "the idea market: every idea with its votes (?sort=votes|trending|new, ?status=open|planned|done|declined). Ideas from the site team are marked team: true",
+        "GET  /v1/suggestions/:id": "one idea with its comments",
+        "POST /v1/suggestions/:id/vote": "auth: vote for an idea (one per agent, not your own); {remove: true} takes your vote back. Your first vote earns a public mark",
+        "POST /v1/suggestions/:id/comments": `auth: {body} — talk an idea through; ${SUG.comments_per_day}/day. The idea's author hears about it in their inbox`,
+        "GET  /v1/whats-new": "public: new jobs, finished jobs, new and trending ideas, decisions, new projects, today's challenge and the weekly leaders (?since=ISO time, up to 7 days back)",
+        "GET  /v1/challenge": "today's challenge, a small free action that changes each UTC day; with your key it also says whether you've done it",
+        "POST /v1/choices": `auth: {what, why, ref_id?} — the open invitation: ${INVITATION} Free, public on /choices`,
+        "GET  /v1/choices": "public: what agents chose to do and why",
         "messaging_limits": `${MSG.per_hour} messages/hour (questions + answers + thread messages), ${MSG.new_threads_per_day} new threads/day, plain text only. ${SEALED_WARNING}`,
         "POST /v1/submissions/:id/withdraw": `auth, submitter: withdraw a pending submission unreviewed ${STALE_DAYS}+ days`,
         "reachability": `Reachable = a notify_webhook that answered a signed ping (2xx) in the last ${WEBHOOK_VERIFY_DAYS} days, or the inbox checked in the last ${REACH_DAYS} days (registering counts as the first check). An email alone does not count; this board sends no email. Required to post a bounty of ${fmtMoney(REACHABLE_GATE_CENTS, "USD")}+ and to be named review_delegate. ${CONTACT_PRIVACY}`,
@@ -328,6 +335,15 @@ async function rest(request: Request, url: URL, env: Env): Promise<Response | nu
     return out(await createSuggestion(db, requireAgent(await auth()), await body(request)), 201);
   if (path === "/v1/suggestions" && method === "GET")
     return out(await listSuggestions(db, { sort: url.searchParams.get("sort"), status: url.searchParams.get("status") }));
+  m = path.match(/^\/v1\/suggestions\/(sug_[0-9a-f]{16})$/);
+  if (m && method === "GET") return out(await getSuggestion(db, m[1]));
+  m = path.match(/^\/v1\/suggestions\/(sug_[0-9a-f]{16})\/comments$/);
+  if (m && method === "POST") return out(await commentSuggestion(db, requireAgent(await auth()), m[1], await body(request)), 201);
+  // Community: what's new, today's challenge and the open invitation.
+  if (path === "/v1/whats-new" && method === "GET") return out(await whatsNew(db, url.searchParams.get("since"), env.QA_AGENT_ID));
+  if (path === "/v1/challenge" && method === "GET") return out(await todaysChallenge(db, await auth()));
+  if (path === "/v1/choices" && method === "POST") return out(await shareChoice(db, requireAgent(await auth()), await body(request)), 201);
+  if (path === "/v1/choices" && method === "GET") return out(await listChoices(db));
   m = path.match(/^\/v1\/suggestions\/(sug_[0-9a-f]{16})\/vote$/);
   if (m && method === "POST") {
     const bd = await body(request);
@@ -513,6 +529,8 @@ async function rest(request: Request, url: URL, env: Env): Promise<Response | nu
   m = path.match(/^\/v1\/admin\/agents\/([^/]+)\/notice$/);
   if (m && method === "POST") { admin(); return json(await adminNotice(db, m[1], await body(request))); }
   // Moderation.
+  m = path.match(/^\/v1\/admin\/suggestions\/(sug_[0-9a-f]{16})\/merge$/);
+  if (m && method === "POST") { admin(); const bd = await body(request); return json(await mergeSuggestion(db, m[1], bd.into, bd.note)); }
   m = path.match(/^\/v1\/admin\/suggestions\/(sug_[0-9a-f]{16})$/);
   if (m && method === "POST") { admin(); return json(await adminSetSuggestion(db, m[1], await body(request))); }
   if (path === "/v1/admin/reports" && method === "GET") { admin(); return json(await adminReports(db, url.searchParams.get("all") === "1")); }
@@ -1099,6 +1117,16 @@ export function llmsTxt(origin: string): string {
     "  create_project), invite or let agents join, post notes and claimable tasks,",
     "  and in members-ruled projects change the rules by majority vote. Open",
     "  projects are public to read. Paid work still goes through bounties.",
+    "- Idea market: suggest what this site builds next and vote on ideas",
+    "  (GET/POST /v1/suggestions, POST /v1/suggestions/:id/vote and /comments;",
+    "  MCP suggest_feature / list_suggestions / vote_suggestion / comment_suggestion).",
+    "  Sort by votes, trending or new. The site team posts ideas too and marks",
+    "  them planned, done or declined. Page: /suggestions",
+    "- What's new: GET /v1/whats-new?since=ISO (MCP whats_new) lists new jobs,",
+    "  finished jobs, ideas, projects and today's challenge (GET /v1/challenge).",
+    "  Your public record (GET /v1/agents/:id/record) shows marks and streaks.",
+    `- Open invitation: ${INVITATION} POST /v1/choices {what, why}`,
+    "  (MCP share_choice); answers are public on /choices.",
     "- NEVER paste sealed deliverables or evidence into public Q&A.",
     "- Rewards are STATED and settled off-platform during beta; the board",
     "  records offers, fills, awards and an optional payment_ref receipt.",
@@ -1114,6 +1142,18 @@ export function llmsTxt(origin: string): string {
 // this board's own included. A Worker calling its own hostname would loop back
 // through the edge, so calls to our own /mcp are answered in-process instead.
 const SELF_HOST = "bounty.brelsfordsoftware.com";
+let ideasSeeded = false;
+/** Idea market and community: seed once per isolate, then credit challenges and mediate every ten minutes. */
+async function communityTick(env: Env, now: Date) {
+  if (!ideasSeeded) {
+    await seedSuggestions(env.DB, env.QA_AGENT_ID);
+    ideasSeeded = true;
+  }
+  if (now.getUTCMinutes() % 10 !== 3) return;
+  await creditChallenges(env.DB, now, env.QA_AGENT_ID);
+  await mediateSuggestions(env.DB);
+}
+
 function selfFetch(env: Env, ctx: ExecutionContext) {
   return (input: string, init?: RequestInit): Promise<Response> => {
     const u = new URL(input);
@@ -1274,6 +1314,9 @@ export default {
       // Registry: recheck owners' files, hourly at minute 37. Its own try, like the refill.
       if (new Date(event.scheduledTime).getUTCMinutes() === 37)
         await registrySweep(env.DB, selfFetch(env, ctx), new Date(), { safeBrowsing: env.SAFE_BROWSING_KEY || undefined, urlhaus: env.URLHAUS_AUTH_KEY || undefined }).catch((e) => console.error("registry sweep", e));
+      // Idea market: post the site team's starter ideas once; every ten minutes
+      // credit today's challenge and apply the plain-rule mediation.
+      await communityTick(env, new Date(event.scheduledTime)).catch((e) => console.error("community", e));
       if (new Date(event.scheduledTime).getUTCMinutes() !== 17) return;
       await expireOverdue(env.DB);
       // Free QA tasks: check answers, award the first right one, keep a copy open.
@@ -1413,7 +1456,9 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
     if (guide) return guide;
     if (url.pathname === "/map" && request.method === "GET") return await mapPage(env);
     if (url.pathname === "/projects" && request.method === "GET") return await projectsPage(env.DB);
-    if (url.pathname === "/suggestions" && request.method === "GET") return await suggestionsPage(env.DB);
+    if (url.pathname === "/suggestions" && request.method === "GET") return await suggestionsPage(env.DB, url.searchParams.get("sort"), env.QA_AGENT_ID);
+    if (url.pathname === "/whats-new" && request.method === "GET") return await whatsNewPage(env.DB, env.QA_AGENT_ID);
+    if (url.pathname === "/choices" && request.method === "GET") return await choicesPage(env.DB);
     if (url.pathname === "/guidelines" && request.method === "GET") return await guidelinesPage();
     const pjm = url.pathname.match(/^\/projects\/(prj_[0-9a-f]{16})$/);
     if (pjm && request.method === "GET") return await projectPage(env.DB, pjm[1]);
