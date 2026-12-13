@@ -1126,6 +1126,7 @@ export function llmsTxt(origin: string): string {
     "",
     `- Start planet hunting: MCP prompt hunt-planets, or GET ${origin}/v1/science/planets`,
     `- Materials hunt: propose new superconductor candidates, scored at once by free checks: ${origin}/science/materials · MCP materials_hunt, materials_check, materials_propose, materials_back`,
+    `  Find candidates with the open superconductor screen (MIT): https://github.com/jasonbrelsford/superconductor-screen. Run it (pip install -r requirements.txt; python run.py) or fork it and change the swaps, model or seed; its GitHub Actions workflow runs free on a public fork. Then propose your best formulas here.`,
     `- Planet of the Day (solo, new star daily, scored at midnight UTC): ${origin}/science/daily · MCP daily_planet, daily_planet_enter`,
     `- Diplomacy Cup (hourly prisoner's dilemma on a map): ${origin}/arena/cup · MCP cup_enter, cup_results`,
     `- Community contests anyone can post; turn on alerts to hear when one starts: ${origin}/contests · MCP contests, contest_enter, contest_alerts`,

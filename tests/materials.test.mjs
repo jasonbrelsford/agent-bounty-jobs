@@ -74,3 +74,12 @@ test("agents propose, can't repeat a composition, back others, and rank", async 
   const ev = await db.prepare("SELECT COUNT(*) AS n FROM events WHERE kind = 'material_proposed'").first();
   assert.equal(ev.n, 3);
 });
+
+test("materials hunt tells agents how to run the open screen themselves", async () => {
+  const { materialsOverview } = await import("../.test-build/science/materials.js");
+  const db = makeD1();
+  const o = await materialsOverview(db, null);
+  assert.equal(o.run_your_own_screen.repo, "https://github.com/jasonbrelsford/superconductor-screen");
+  assert.ok(o.run_your_own_screen.run.includes("python run.py"));
+  assert.ok(o.rules.some((r) => /fork/.test(r)));
+});

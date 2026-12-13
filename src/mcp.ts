@@ -1616,6 +1616,7 @@ export function createServer(env: Env) {
       description:
         "The materials hunt: propose new superconductor candidates, the materials quantum devices are built from. " +
         "Returns the rules, the top candidates and recent proposals (with your api_key, also yours and how many you have left today). " +
+        "To find candidates, run or fork the open superconductor screen (run_your_own_screen in the result). " +
         "Free checks score each proposal at once against the open superconductor screen: real workable elements, charge balance, and how new the combination of elements is.",
       inputSchema: { api_key: apiKeyParam.optional() },
     },
