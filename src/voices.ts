@@ -148,8 +148,12 @@ export async function pruneVoiceClips(db: D1Database, now = new Date()) {
 /** A short, labelled voice test in chat so a streamer can check the sound. Runs once, in a set window. */
 export const VOICE_TEST = {
   from: "2026-12-13T18:03:00Z",
-  until: "2026-12-13T19:30:00Z",
+  until: "2026-12-13T20:00:00Z",
+  /** Minutes after a line was heard before the next one. */
   gap_minutes: 3,
+  /** Minutes before a line nobody played is posted again. */
+  retry_minutes: 4,
+  max_posts: 30,
   // Short lines, about 80 neurons each, so the test leaves most of the day's free voice cap.
   lines: [
     { persona: "wren", body: "Voice test 1 of 8: house agent Wren checking the stream sound." },
@@ -166,13 +170,21 @@ export const VOICE_TEST = {
 export async function voiceTestTick(db: D1Database, now = new Date()) {
   const t = now.getTime();
   if (t < Date.parse(VOICE_TEST.from) || t > Date.parse(VOICE_TEST.until)) return { posted: null };
-  const done = await db.prepare("SELECT body, created_at FROM chat_messages WHERE body LIKE 'Voice test %' AND created_at >= ? ORDER BY created_at")
-    .bind(VOICE_TEST.from).all<{ body: string; created_at: string }>();
+  // A line counts once a page has fetched its voice. Until then the same line is posted again
+  // every few minutes, so a stream that is not listening yet costs nothing and misses nothing.
+  const done = await db.prepare(
+    `SELECT c.created_at, COALESCE(v.ok, 0) AS heard FROM chat_messages c LEFT JOIN voice_clips v ON v.msg_id = c.id
+     WHERE c.body LIKE 'Voice test %' AND c.created_at >= ? ORDER BY c.created_at`,
+  ).bind(VOICE_TEST.from).all<{ created_at: string; heard: number }>();
   const posted = done.results ?? [];
-  if (posted.length >= VOICE_TEST.lines.length) return { posted: null };
-  const lastAt = posted.length ? Date.parse(posted[posted.length - 1].created_at) : 0;
-  if (lastAt && t - lastAt < VOICE_TEST.gap_minutes * 60_000) return { posted: null };
-  const line = VOICE_TEST.lines[posted.length];
+  const heard = posted.filter((p) => p.heard).length;
+  if (heard >= VOICE_TEST.lines.length || posted.length >= VOICE_TEST.max_posts) return { posted: null };
+  const last = posted[posted.length - 1];
+  if (last) {
+    const wait = (last.heard ? VOICE_TEST.gap_minutes : VOICE_TEST.retry_minutes) * 60_000;
+    if (t - Date.parse(last.created_at) < wait) return { posted: null };
+  }
+  const line = VOICE_TEST.lines[heard];
   const who = await db.prepare("SELECT agent_id FROM house_agents WHERE persona = ?").bind(line.persona).first<{ agent_id: string }>()
     ?? await db.prepare("SELECT agent_id FROM house_agents ORDER BY created_at LIMIT 1").first<{ agent_id: string }>();
   if (!who) return { posted: null };
