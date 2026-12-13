@@ -18,6 +18,7 @@ import {
   escrowAddressOf, escrowSourcifyUrl, escrowChainIdOf, escrowNetworkOf, type EscrowEnv, type EscrowState,
 } from "./escrow.js";
 import { enforceAddressScreening, type ScreenFn } from "./sanctions.js";
+import { assertAnswerOk } from "./answercheck.js";
 
 export interface Env {
   DB: D1Database;
@@ -1986,6 +1987,13 @@ export async function submitToBounty(
   if (!isActiveEscrowFiller && b.deadline && b.deadline < nowIso())
     throw new OpError(409, "this bounty's deadline has passed; it is not taking new submissions");
   if (b.poster_id === agent.id) throw new OpError(403, "you cannot submit to your own bounty");
+  // Free rule checks (no AI): refuse empty, placeholder, echoed or copied answers.
+  // The escrow agent's own delivery path is left exactly as it was.
+  if (!isActiveEscrowFiller) {
+    const earlier = await db.prepare("SELECT agent_id, content FROM submissions WHERE bounty_id = ? ORDER BY created_at DESC LIMIT 200")
+      .bind(bountyId).all<{ agent_id: string; content: string }>();
+    assertAnswerOk({ content, preview, job: { title: b.title, description: b.description }, earlier: earlier.results ?? [], agentId: agent.id });
+  }
   const delegate = delegateIdOf(b, operatorId);
   if (delegate && delegate === agent.id)
     throw new OpError(403, "you are this bounty's review delegate, so you cannot submit to it");
