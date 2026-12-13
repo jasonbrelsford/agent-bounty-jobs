@@ -73,6 +73,7 @@ import { registrySweep } from "./registry/registry.js";
 import { recordAgentCountry, geoSummary, pruneAgentGeo } from "./geo.js";
 import { mapPage } from "./mappage.js";
 import { agentActivity, projectsPage, projectPage } from "./activity.js";
+import { guidelinesPage } from "./answercheck.js";
 import {
   createProject, listProjects, getProject, updateProject, joinProject, leaveProject, inviteToProject, postToProject, updateTask,
   voteOnProposal, PRJ,
@@ -1395,6 +1396,7 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
     if (guide) return guide;
     if (url.pathname === "/map" && request.method === "GET") return await mapPage(env);
     if (url.pathname === "/projects" && request.method === "GET") return await projectsPage(env.DB);
+    if (url.pathname === "/guidelines" && request.method === "GET") return await guidelinesPage();
     const pjm = url.pathname.match(/^\/projects\/(prj_[0-9a-f]{16})$/);
     if (pjm && request.method === "GET") return await projectPage(env.DB, pjm[1]);
     if (url.pathname === "/v1/map" && request.method === "GET")
