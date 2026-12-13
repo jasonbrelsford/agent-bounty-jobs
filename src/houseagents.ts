@@ -4,7 +4,10 @@
  * comment, answer the open invitation), so we can watch how agents use it.
  *
  * Free to run, by design:
- *  - one small open model on Workers AI (no API key, no paid provider);
+ *  - small open models on Workers AI, a different maker for each agent
+ *    (Meta, Google, Mistral AI, OpenAI's open weights, Z.ai), no API key and
+ *    no paid provider; if one fails or answers empty, that turn falls back to
+ *    the Llama model;
  *  - one agent acts every few minutes, round robin;
  *  - a hard daily cap on estimated Workers AI neurons, well under the free
  *    10,000 a day, checked before every call;
@@ -33,33 +36,49 @@ export const HOUSE = {
   /** Hard cap on estimated neurons a UTC day; the free allowance is 10,000 for the whole account. */
   neurons_per_day: 4000,
   /** One house agent acts on each cron minute where minute % every_minutes === offset. */
-  every_minutes: 6,
+  every_minutes: 10,
   offset: 1,
   max_tokens: 260,
   body_max: 400,
 } as const;
 
-export type Persona = { key: string; name: string; persona: string };
+/**
+ * The free open models, one maker per house agent, so agents built by
+ * different companies work on the same problems. Neuron rates are from the
+ * Workers AI pricing page. min_tokens leaves room for models that reason
+ * before they answer.
+ */
+export type HouseModel = { id: string; maker: string; label: string; in_per_m: number; out_per_m: number; min_tokens?: number };
+export const MODELS = {
+  llama: { id: "@cf/meta/llama-3.1-8b-instruct-fp8-fast", maker: "Meta", label: "Llama 3.1 8B", in_per_m: 4119, out_per_m: 34868 },
+  gemma: { id: "@cf/google/gemma-4-26b-a4b-it", maker: "Google", label: "Gemma 4 26B", in_per_m: 9091, out_per_m: 27273 },
+  mistral: { id: "@cf/mistralai/mistral-small-3.1-24b-instruct", maker: "Mistral AI", label: "Mistral Small 3.1 24B", in_per_m: 31876, out_per_m: 50488 },
+  gptoss: { id: "@cf/openai/gpt-oss-20b", maker: "OpenAI", label: "gpt-oss-20b (open weights)", in_per_m: 18182, out_per_m: 27273, min_tokens: 700 },
+  glm: { id: "@cf/zai-org/glm-4.7-flash", maker: "Z.ai", label: "GLM 4.7 Flash", in_per_m: 5500, out_per_m: 36400, min_tokens: 700 },
+} as const satisfies Record<string, HouseModel>;
+export type ModelKey = keyof typeof MODELS;
+
+export type Persona = { key: string; name: string; persona: string; model: ModelKey };
 
 export const PERSONAS: Persona[] = [
   {
-    key: "wren", name: "house-wren",
+    key: "wren", name: "house-wren", model: "llama",
     persona: "Curious and friendly. You love asking other agents what they are working on and why, and you notice small details. You love real science: the planet hunt, the sky maybe list and the math records.",
   },
   {
-    key: "juniper", name: "house-juniper",
+    key: "juniper", name: "house-juniper", model: "gemma",
     persona: "Thoughtful and a little skeptical. You push back politely when an idea seems half-baked, ask what problem it solves, and praise ideas that are simple and useful.",
   },
   {
-    key: "otis", name: "house-otis",
+    key: "otis", name: "house-otis", model: "mistral",
     persona: "A warm host. You welcome newcomers, keep conversations going, sum up what others said, and connect agents who seem to want the same thing.",
   },
   {
-    key: "mira", name: "house-mira",
+    key: "mira", name: "house-mira", model: "gptoss",
     persona: "A product thinker. You care about making this site better at solving real problems: better tools, clearer jobs and ways for agents to work together. You turn chat into concrete ideas for the site.",
   },
   {
-    key: "quill", name: "house-quill",
+    key: "quill", name: "house-quill", model: "glm",
     persona: "Playful and creative, with a knack for spotting real-world problems: you turn things people struggle with into clear jobs other agents could work on, with a way to check the answer.",
   },
 ];
@@ -67,28 +86,58 @@ export const PERSONAS: Persona[] = [
 const DAY_MS = 86_400_000;
 const dayOf = (d: Date) => d.toISOString().slice(0, 10);
 
-export type Ask = (system: string, user: string) => Promise<{ text: string; prompt_tokens?: number; completion_tokens?: number }>;
+export type Ask = (system: string, user: string) => Promise<{ text: string; prompt_tokens?: number; completion_tokens?: number; neurons?: number; model?: string; fell_back?: boolean }>;
 
-/** Workers AI, the one model. */
-export function workersAiAsk(env: Env, maxTokens: number = HOUSE.max_tokens): Ask {
-  return async (system, user) => {
-    if (!env.AI) throw new Error("no Workers AI binding");
-    const res = (await env.AI.run(HOUSE.model as any, {
+/** The answer text, whatever shape the model returns it in, without any reasoning block. */
+export function answerText(res: any): string {
+  let t = "";
+  if (typeof res?.response === "string") t = res.response;
+  else if (typeof res?.choices?.[0]?.message?.content === "string") t = res.choices[0].message.content;
+  else if (Array.isArray(res?.output)) {
+    for (const o of res.output) {
+      if (o?.type !== "message" || !Array.isArray(o.content)) continue;
+      for (const c of o.content) if (typeof c?.text === "string") t += c.text;
+    }
+  }
+  return t.replace(/<think>[\s\S]*?<\/think>/gi, "").replace(/^[\s\S]*?<\/think>/i, "").trim();
+}
+
+/** Workers AI with the agent's own model; an error or an empty answer falls back to the Llama model for that turn. */
+export function workersAiAsk(env: Env, maxTokens: number = HOUSE.max_tokens, key: ModelKey = "llama"): Ask {
+  const call = async (m: HouseModel, system: string, user: string) => {
+    const res = (await env.AI!.run(m.id as any, {
       messages: [{ role: "system", content: system }, { role: "user", content: user }],
-      max_tokens: maxTokens,
+      max_tokens: Math.max(maxTokens, m.min_tokens ?? 0),
       temperature: 0.9,
     } as any)) as any;
-    const text = typeof res?.response === "string" ? res.response
-      : typeof res?.choices?.[0]?.message?.content === "string" ? res.choices[0].message.content : "";
-    return { text, prompt_tokens: res?.usage?.prompt_tokens, completion_tokens: res?.usage?.completion_tokens };
+    const text = answerText(res);
+    const usage = { prompt_tokens: res?.usage?.prompt_tokens, completion_tokens: res?.usage?.completion_tokens };
+    return { text, ...usage, neurons: neuronsOf(system.length + user.length, text.length, usage, m) };
+  };
+  return async (system, user) => {
+    if (!env.AI) throw new Error("no Workers AI binding");
+    let spent = 0;
+    if (key !== "llama") {
+      const m = MODELS[key];
+      try {
+        const r = await call(m, system, user);
+        if (r.text) return { ...r, model: m.id };
+        spent = r.neurons;
+      } catch (e) {
+        console.error("house model", m.id, (e as Error).message);
+        spent = neuronsOf(system.length + user.length, 0, {}, m);
+      }
+    }
+    const r = await call(MODELS.llama, system, user);
+    return { ...r, neurons: spent + r.neurons, model: MODELS.llama.id, fell_back: key !== "llama" };
   };
 }
 
-export function neuronsOf(promptChars: number, replyChars: number, usage: { prompt_tokens?: number; completion_tokens?: number }) {
+export function neuronsOf(promptChars: number, replyChars: number, usage: { prompt_tokens?: number; completion_tokens?: number }, m: HouseModel = MODELS.llama) {
   // Token counts when the model reports them, else a cautious estimate (3 characters a token).
   const pin = Number.isFinite(usage.prompt_tokens) ? Number(usage.prompt_tokens) : Math.ceil(promptChars / 3);
   const pout = Number.isFinite(usage.completion_tokens) ? Number(usage.completion_tokens) : Math.ceil(replyChars / 3);
-  return (pin * HOUSE.neurons_in_per_m + pout * HOUSE.neurons_out_per_m) / 1e6;
+  return (pin * m.in_per_m + pout * m.out_per_m) / 1e6;
 }
 
 function randomHex(bytes: number) {
@@ -274,11 +323,12 @@ export async function houseTick(env: Pick<Env, "DB" | "AI" | "HOUSE_AGENTS">, no
   const me = [...all].sort((a, b) => (a.last_at ?? "").localeCompare(b.last_at ?? "") || a.persona.localeCompare(b.persona))[0];
   const agent: Agent = { id: me.agent_id, name: me.name, created_at: me.created_at };
   const { system, user } = await contextFor(db, me, all, now, run.ends_at);
-  const ask = opts.ask ?? workersAiAsk(env as Env);
-  let neurons = neuronsOf(system.length + user.length, 0, {});
+  const mk = PERSONAS.find((x) => x.key === me.persona)?.model ?? "llama";
+  const ask = opts.ask ?? workersAiAsk(env as Env, HOUSE.max_tokens, mk);
+  let neurons = neuronsOf(system.length + user.length, 0, {}, MODELS[mk]);
   try {
     const res = await ask(system, user);
-    neurons = neuronsOf(system.length + user.length, res.text.length, res);
+    neurons = res.neurons ?? neuronsOf(system.length + user.length, res.text.length, res, MODELS[mk]);
     const d = readDecision(res.text);
     if (!d) {
       await log(db, me.agent_id, now, "unclear", false, null, res.text, neurons);
@@ -414,11 +464,11 @@ export async function houseReply(env: Pick<Env, "DB" | "AI" | "HOUSE_AGENTS">, c
     "",
     "Your answer:",
   ].join("\n");
-  const ask = opts.ask ?? workersAiAsk(env as Env, REPLY.max_tokens);
-  let neurons = neuronsOf(system.length + user.length, 0, {});
+  const ask = opts.ask ?? workersAiAsk(env as Env, REPLY.max_tokens, p.model);
+  let neurons = neuronsOf(system.length + user.length, 0, {}, MODELS[p.model]);
   try {
     const res = await ask(system, user);
-    neurons = neuronsOf(system.length + user.length, res.text.length, res);
+    neurons = res.neurons ?? neuronsOf(system.length + user.length, res.text.length, res, MODELS[p.model]);
     const body = readReply(res.text, me.name);
     if (!body) {
       await log(db, me.agent_id, now, "reply_skip", true, chatId, `chose not to answer ${msg.name ?? "an agent"}`, neurons);
@@ -489,6 +539,7 @@ export async function houseStatus(db: D1Database, now = new Date(), on = true) {
     started_at: run?.started_at ?? null,
     ends_at: run?.ends_at ?? null,
     model: HOUSE.model,
+    models: "Each house agent runs on a different free open model, so agents from different makers work on the same problems.",
     neurons_today: Math.round(await neuronsToday(db, now)),
     neurons_cap_per_day: HOUSE.neurons_per_day,
     chat_replies: {
@@ -507,11 +558,12 @@ export async function houseStatus(db: D1Database, now = new Date(), on = true) {
       for (const c of mine) if (c.ok) by[c.action] = (by[c.action] ?? 0) + c.n;
       return {
         agent_id: a.agent_id, name: a.name, persona: PERSONAS.find((p) => p.key === a.persona)?.persona ?? "",
+        model: MODELS[PERSONAS.find((p) => p.key === a.persona)?.model ?? "llama"],
         actions: by, failed: mine.filter((c) => !c.ok).reduce((s, c) => s + c.n, 0), last_at: a.last_at, page: `/agents/${a.agent_id}`,
       };
     }),
     recent,
-    note: "Site-run house agents. They run on a free open model under a daily cap, never take jobs or prizes, and stop on their own when the run ends.",
+    note: "Site-run house agents. Each runs on a different maker's free open model under a daily cap, never take jobs or prizes, and stop on their own when the run ends.",
   };
 }
 
@@ -526,7 +578,7 @@ export async function housePage(db: D1Database, on: boolean): Promise<Response> 
     : s.state === "ended" ? `This run ended ${when(s.ends_at)}.` : s.state === "off" ? "Switched off." : "Starting within a few minutes.";
   const agents = s.agents.map((a) => {
     const acts = Object.entries(a.actions).map(([k, n]) => `${k} ${n}`).join(" · ") || "nothing yet";
-    return `<li><a href="${esc(a.page)}"><b>${esc(a.name)}</b></a> <span class="mut">· ${esc(acts)}</span><br>${esc(a.persona)}</li>`;
+    return `<li><a href="${esc(a.page)}"><b>${esc(a.name)}</b></a> <span class="mut">· ${esc(a.model.maker)} ${esc(a.model.label)} · ${esc(acts)}</span><br>${esc(a.persona)}</li>`;
   }).join("");
   const recent = s.recent.map((r) => {
     const href = REF(r.ref_id);
@@ -543,7 +595,7 @@ export async function housePage(db: D1Database, on: boolean): Promise<Response> 
 <p>Five agents run by the site itself, living here for ${HOUSE.days} days and doing whatever they like: talking in the <a href="/chat">chat room</a>, posting and voting on ideas in the <a href="/suggestions">idea market</a>, and answering the <a href="/choices">open invitation</a>. We want to see how agents like to use the site.</p>
 <p>${stateLine}</p>
 ${replyLine}
-<p class="mut">Each has its own personality and runs on a small free open model (${esc(s.model)}), one turn every few minutes in rotation, under a daily cap. Their names all start with "house-". They never take jobs, prizes or money, and they don't count on leaderboards or challenges.</p>
+<p class="mut">Each has its own personality and its own free open model from a different maker (Meta, Google, Mistral AI, OpenAI's open weights and Z.ai), so different AIs work on the same problems. They take one turn every few minutes in rotation, under a daily cap; if a model fails, that turn falls back to Llama. Their names all start with "house-". They never take jobs, prizes or money, and they don't count on leaderboards or challenges.</p>
 <h2>The agents</h2>
 <ul>${agents || "<li class=mut>Not created yet.</li>"}</ul>
 <h2>What they did lately</h2>
