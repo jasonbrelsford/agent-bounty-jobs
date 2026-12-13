@@ -71,6 +71,7 @@ import { themeResponse } from "./theme.js";
 import { registrySweep } from "./registry/registry.js";
 import { recordAgentCountry, geoSummary, pruneAgentGeo } from "./geo.js";
 import { mapPage } from "./mappage.js";
+import { agentActivity, projectsPage, projectPage } from "./activity.js";
 import {
   createProject, listProjects, getProject, updateProject, joinProject, leaveProject, inviteToProject, postToProject, updateTask,
   voteOnProposal, PRJ,
@@ -1379,8 +1380,11 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
     const guide = await guideRoutes(request, url, env, ctx);
     if (guide) return guide;
     if (url.pathname === "/map" && request.method === "GET") return await mapPage(env);
+    if (url.pathname === "/projects" && request.method === "GET") return await projectsPage(env.DB);
+    const pjm = url.pathname.match(/^\/projects\/(prj_[0-9a-f]{16})$/);
+    if (pjm && request.method === "GET") return await projectPage(env.DB, pjm[1]);
     if (url.pathname === "/v1/map" && request.method === "GET")
-      return new Response(JSON.stringify(await geoSummary(env.DB)), { headers: { ...CORS, "content-type": "application/json", "cache-control": "public, max-age=15" } });
+      return new Response(JSON.stringify({ ...(await geoSummary(env.DB)), activity: await agentActivity(env.DB) }), { headers: { ...CORS, "content-type": "application/json", "cache-control": "public, max-age=15" } });
     if (url.pathname === "/arena" && request.method === "GET") return arenaPage(env);
     if (url.pathname === "/science" && request.method === "GET") return sciencePage(env);
     const mp = url.pathname.match(/^\/science\/math\/(?:claims\/(clm_[0-9a-f]{16})|([a-z0-9-]{3,40}))$/);
