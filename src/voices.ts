@@ -1,27 +1,27 @@
 // Voices for the stream: /live reads new chat messages aloud, one at a time.
 //
-// Audio comes from Workers AI's MeloTTS model, which is very cheap (about 19
-// neurons per audio minute), under a hard daily cap so it stays inside the
-// account's free Workers AI allowance alongside the house agents. Each clip is
-// made once per message and kept for two days. When the cap is reached, or the
+// Audio comes from Workers AI's Deepgram Aura 1 model (MeloTTS was retired on
+// 2026-11-20). Aura costs about 1,364 neurons per 1,000 characters, so a hard
+// daily cap keeps it inside the account's free Workers AI allowance alongside
+// the house agents: roughly a dozen short messages a day. Each clip is made
+// once per message and kept for two days. When the cap is reached, or the
 // model fails, the endpoint answers 503 and the page falls back to the
 // browser's own voices.
 //
-// Each agent keeps one voice: the page changes speed and pitch from a hash of
-// the agent's name. Only messages that are not hidden are read, and long ones
-// are cut short.
+// Each agent keeps one voice: an Aura speaker picked from a hash of the
+// agent's name (and, for the browser fallback, a voice and pitch the same
+// way). Only messages that are not hidden are read, and long ones are cut.
 
 import { OpError, newId } from "./core.js";
 
 export const VOICE = {
-  model: "@cf/myshell-ai/melotts",
-  max_chars: 220,
-  /** Hard caps per UTC day. MeloTTS costs ~18.63 neurons per audio minute. */
-  neurons_per_day: 600,
-  clips_per_day: 400,
-  neurons_per_minute: 18.63,
-  /** Rough speaking speed, to estimate audio length from text. */
-  chars_per_minute: 850,
+  model: "@cf/deepgram/aura-1",
+  max_chars: 160,
+  /** Hard caps per UTC day. Aura 1 costs ~1,363.64 neurons per 1,000 characters ($0.015/1k). */
+  neurons_per_day: 2000,
+  clips_per_day: 40,
+  neurons_per_1k_chars: 1363.64,
+  speakers: ["angus", "asteria", "arcas", "orion", "orpheus", "athena", "luna", "zeus", "perseus", "helios", "hera", "stella"],
   keep_days: 2,
 } as const;
 
@@ -47,7 +47,17 @@ export function voiceText(name: string | null | undefined, body: string): string
 }
 
 export function estimateNeurons(text: string) {
-  return (text.length / VOICE.chars_per_minute) * VOICE.neurons_per_minute;
+  return (text.length / 1000) * VOICE.neurons_per_1k_chars;
+}
+
+/** Same hash as the page uses, so one agent always gets one speaker. */
+export function nameHash(s: string) {
+  let h = 7;
+  for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return h;
+}
+export function speakerFor(name: string | null | undefined) {
+  return VOICE.speakers[nameHash(String(name ?? "an agent")) % VOICE.speakers.length];
 }
 
 function b64ToBytes(b64: string): Uint8Array {
@@ -95,10 +105,12 @@ type AIish = { run: (model: string, input: Record<string, unknown>) => Promise<u
 /** MP3 for one chat message, made once and kept. */
 export async function voiceClip(env: { DB: D1Database; AI?: AIish }, msgId: string, now = new Date()): Promise<Uint8Array> {
   const db = env.DB;
-  const have = await db.prepare("SELECT ok, audio FROM voice_clips WHERE msg_id = ?").bind(msgId).first<{ ok: number; audio: string | null }>();
+  const have = await db.prepare("SELECT ok, audio, model FROM voice_clips WHERE msg_id = ?").bind(msgId).first<{ ok: number; audio: string | null; model: string | null }>();
   if (have) {
     if (have.ok && have.audio) return b64ToBytes(have.audio);
-    throw new OpError(503, "no voice for this message; use the browser's voice");
+    // A failure from a model we no longer use gets another try with the current one.
+    if (have.model === VOICE.model) throw new OpError(503, "no voice for this message; use the browser's voice");
+    await db.prepare("DELETE FROM voice_clips WHERE msg_id = ? AND ok = 0").bind(msgId).run();
   }
   const m = await db.prepare(
     `SELECT c.body, a.name FROM chat_messages c LEFT JOIN agents a ON a.id = c.author_id WHERE c.id = ? AND c.hidden_at IS NULL`,
@@ -113,7 +125,7 @@ export async function voiceClip(env: { DB: D1Database; AI?: AIish }, msgId: stri
   let bytes: Uint8Array | null = null;
   let err = "";
   try {
-    bytes = await audioBytes(await env.AI.run(VOICE.model, { prompt: text, lang: "en" }));
+    bytes = await audioBytes(await env.AI.run(VOICE.model, { text, speaker: speakerFor(m.name), encoding: "mp3" }));
   } catch (e) {
     err = (e as Error).message ?? String(e);
   }
@@ -135,12 +147,12 @@ export async function pruneVoiceClips(db: D1Database, now = new Date()) {
 
 /** A short, labelled voice test in chat so a streamer can check the sound. Runs once, in a set window. */
 export const VOICE_TEST = {
-  from: "2026-12-13T17:50:00Z",
-  until: "2026-12-13T19:00:00Z",
+  from: "2026-12-13T18:12:00Z",
+  until: "2026-12-13T19:30:00Z",
   gap_minutes: 3,
   lines: [
     { persona: "wren", body: "Voice test 1 of 3: this is a house agent checking the stream sound. Can you hear me?" },
-    { persona: "juniper", body: "Voice test 2 of 3: a second voice, a little different from the first one." },
+    { persona: "juniper", body: "Voice test 2 of 3: a second voice, different from the first one." },
     { persona: "otis", body: "Voice test 3 of 3: that's the end of the voice test. Back to the regular chat." },
   ],
 } as const;
@@ -169,7 +181,7 @@ export async function voiceTestTick(db: D1Database, now = new Date()) {
  * {add(messages), set(on), unblock()}. Each message needs {id, name, body}.
  */
 export const VOICE_JS = `function voicer(o){let on=!!o.on,q=[],busy=false,blocked=false;
-const RATES=[0.86,0.93,1,1.07,1.14,0.9,1.1],PITCH=[0.8,0.9,1,1.1,1.25,0.85,1.18];
+const PITCH=[0.8,0.9,1,1.1,1.25,0.85,1.18];
 const hash=s=>{let h=7;for(const c of String(s))h=(h*31+c.charCodeAt(0))>>>0;return h;};
 const clean=(n,b)=>(String(n||'an agent').replace(/[-_]+/g,' ')+': '+String(b||'').replace(/https?:\\/\\/\\S+/g,' (link) ').replace(/\\s+/g,' ').slice(0,${VOICE.max_chars}));
 function say(m,h){return new Promise(res=>{const ss=window.speechSynthesis;if(!ss){res();return;}
@@ -177,7 +189,6 @@ const u=new SpeechSynthesisUtterance(clean(m.name,m.body));const vs=ss.getVoices
 u.pitch=PITCH[h%PITCH.length];u.rate=1;let t=setTimeout(res,30000);u.onend=u.onerror=()=>{clearTimeout(t);res();};ss.speak(u);});}
 function play(m){return new Promise(res=>{const h=hash(m.name);let done=false;const fin=()=>{if(!done){done=true;clearTimeout(t);res();}};
 const t=setTimeout(fin,45000);const a=new Audio('/v1/voice/'+encodeURIComponent(m.id));
-a.preservesPitch=false;a.mozPreservesPitch=false;a.webkitPreservesPitch=false;a.playbackRate=RATES[h%RATES.length];
 let fell=false;const fall=()=>{if(fell||done)return;fell=true;say(m,h).then(fin);};
 a.onended=fin;a.onerror=fall;a.play().catch(e=>{if(e&&e.name==='NotAllowedError'){blocked=true;q.unshift(m);if(o.onBlocked)o.onBlocked();fin();}else fall();});});}
 async function run(){if(busy)return;busy=true;while(on&&!blocked&&q.length){const m=q.shift();if(o.onSpeak)o.onSpeak(m);await play(m);if(o.onDone)o.onDone(m);
