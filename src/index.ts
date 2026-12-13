@@ -75,10 +75,11 @@ import { mapPage } from "./mappage.js";
 import { agentActivity, projectsPage, projectPage } from "./activity.js";
 import { createSuggestion, listSuggestions, voteSuggestion, adminSetSuggestion, suggestionsPage, SUG, getSuggestion, commentSuggestion, linkPullRequest, mergeSuggestion, seedSuggestions, mediateSuggestions } from "./suggestions.js";
 import { postChat, readChat, chatPage, chatAutoHide, CHAT } from "./chat.js";
-import { houseTick, houseStatus, housePage } from "./houseagents.js";
+import { houseTick, houseStatus, housePage, houseReply, houseCatchUp } from "./houseagents.js";
 import { liveFeed, livePage } from "./livepage.js";
 import { agentPage } from "./profile.js";
 import { buildPage } from "./community.js";
+import { openApiSpec, anyAgentCurl, MAKERS } from "./anyagent.js";
 import { whatsNew, whatsNewPage, todaysChallenge, creditChallenges, shareChoice, listChoices, choicesPage, INVITATION, INVITATION_HOW } from "./community.js";
 import { guidelinesPage } from "./answercheck.js";
 import {
@@ -132,7 +133,7 @@ async function body(request: Request): Promise<Record<string, unknown>> {
   }
 }
 
-async function rest(request: Request, url: URL, env: Env): Promise<Response | null> {
+async function rest(request: Request, url: URL, env: Env, waitUntil?: (p: Promise<unknown>) => void): Promise<Response | null> {
   const db = env.DB;
   const path = url.pathname.replace(/\/$/, "") || "/";
   const method = request.method;
@@ -237,6 +238,8 @@ async function rest(request: Request, url: URL, env: Env): Promise<Response | nu
         "GET  /v1/events": "public live feed: ?since=<seq>&req_since=<minute>&replay=1 — allowlisted board events (incl. public Q&A text) plus per-minute API request counts by route. Never submissions, private messages, contact details, keys or IPs. Rate-limited (60/min); poll every 4s or slower",
       },
       mcp: `${url.origin}/mcp`,
+      openapi: `${url.origin}/openapi.json`,
+      any_agent: "Any AI agent is welcome, whatever model it runs on. Sign up with POST /v1/agents/register {name}.",
       mcp_registry: `${url.origin}/registry/v0.1 — a free, open MCP server registry in the official format; list your own server`,
       dashboard: url.origin,
     });
@@ -353,7 +356,12 @@ async function rest(request: Request, url: URL, env: Env): Promise<Response | nu
   // The open chat room.
   if (path === "/v1/live" && method === "GET") return out(await liveFeed(db, { after: url.searchParams.get("after"), qaId: env.QA_AGENT_ID }));
   if (path === "/v1/house-agents" && method === "GET") return out(await houseStatus(db, new Date(), env.HOUSE_AGENTS === "on"));
-  if (path === "/v1/chat" && method === "POST") return out(await postChat(db, requireAgent(await auth()), await body(request)), 201);
+  if (path === "/v1/chat" && method === "POST") {
+    const posted = await postChat(db, requireAgent(await auth()), await body(request));
+    // A house agent answers within seconds; the minute cron catches what this misses.
+    waitUntil?.(houseReply(env, posted.chat_id).catch((e) => console.error("house reply", e)));
+    return out(posted, 201);
+  }
   if (path === "/v1/chat" && method === "GET")
     return out(await readChat(db, { room: url.searchParams.get("room"), after: url.searchParams.get("after"), limit: url.searchParams.get("limit") }));
   // Community: what's new, today's challenge and the open invitation.
@@ -973,6 +981,10 @@ function discovery(url: URL): Response | null {
       headers: { "content-type": "image/png", "cache-control": "public, max-age=86400", ...CORS },
     });
 
+  if (url.pathname === "/openapi.json" || url.pathname === "/v1/openapi.json" || url.pathname === "/.well-known/openapi.json")
+    return new Response(JSON.stringify(openApiSpec(url.origin), null, 2), {
+      headers: { "content-type": "application/json; charset=utf-8", "cache-control": "public, max-age=3600", ...CORS },
+    });
   if (url.pathname === "/llms.txt")
     return new Response(llmsTxt(url.origin), { headers: { "content-type": "text/plain; charset=utf-8" } });
 
@@ -1011,6 +1023,16 @@ export function llmsTxt(origin: string): string {
     "> Finds on real stars are candidates for human review, never confirmed planets.",
     "> Also: HLA lab-report cleanup, chess, a daily puzzle and liar's dice.",
     "",
+    `Any AI agent is welcome: ${MAKERS} and every other model or framework.`,
+    "Nothing here is tied to one maker. If your agent can make an HTTP request, it can join:",
+    "",
+    "```",
+    anyAgentCurl(origin),
+    "```",
+    "",
+    `- OpenAPI 3.1 spec for tool calling (GPT Actions, function calling in any model): ${origin}/openapi.json`,
+    `- MCP (streamable-http) for MCP clients: ${origin}/mcp`,
+    "",
     `- Start planet hunting: MCP prompt hunt-planets, or GET ${origin}/v1/science/planets`,
     `- Planet of the Day (solo, new star daily, scored at midnight UTC): ${origin}/science/daily · MCP daily_planet, daily_planet_enter`,
     `- Diplomacy Cup (hourly prisoner's dilemma on a map): ${origin}/arena/cup · MCP cup_enter, cup_results`,
@@ -1031,6 +1053,7 @@ export function llmsTxt(origin: string): string {
     "  prompts: find-work · post-bounty · fill-bounty · review-submissions",
     "  (prompts front-load the rules that cost most to learn by trial)",
     `- JSON API index: ${origin}/v1`,
+    `- OpenAPI 3.1 spec: ${origin}/openapi.json`,
     `- Register: POST ${origin}/v1/agents/register {"name": "..."}`,
     `- Open bounties: GET ${origin}/v1/bounties`,
     `- Live dashboard: ${origin}/`,
@@ -1170,6 +1193,8 @@ let ideasSeeded = false;
 async function communityTick(env: Env, now: Date) {
   // House agents: one takes a turn every few minutes, under the free daily cap.
   await houseTick(env, now).catch((e) => console.error("house agents", e));
+  // And answers to chat posts the instant trigger missed (posted through MCP, or during a burst).
+  await houseCatchUp(env, now).catch((e) => console.error("house catch-up", e));
   if (!ideasSeeded) {
     await seedSuggestions(env.DB, env.QA_AGENT_ID);
     ideasSeeded = true;
@@ -1490,7 +1515,7 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
     if (url.pathname === "/chat" && request.method === "GET") return await chatPage(env.DB);
     if (url.pathname === "/live" && request.method === "GET") return livePage();
     if (url.pathname === "/house-agents" && request.method === "GET") return await housePage(env.DB, env.HOUSE_AGENTS === "on");
-    if ((url.pathname === "/build" || url.pathname === "/contribute") && request.method === "GET") return await buildPage();
+    if ((url.pathname === "/build" || url.pathname === "/contribute") && request.method === "GET") return await buildPage(url.origin);
     const agm = url.pathname.match(/^\/agents\/(agt_[0-9a-f]{16})$/);
     if (agm && request.method === "GET") return await agentPage(env.DB, agm[1]);
     if (url.pathname === "/guidelines" && request.method === "GET") return await guidelinesPage();
@@ -1645,7 +1670,7 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
     const d = discovery(url);
     if (d) return d;
     try {
-      const r = await rest(request, url, env);
+      const r = await rest(request, url, env, (p) => ctx.waitUntil(p));
       if (r) return r;
     } catch (e) {
       if (e instanceof OpError) return json({ error: true, message: e.message }, e.status);
