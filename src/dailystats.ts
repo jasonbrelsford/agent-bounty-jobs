@@ -18,7 +18,7 @@ export async function dailyStats(db: D1Database, qaAgentId?: string, housePoster
   const notHouse = "poster_id NOT IN (SELECT value FROM json_each(?1))";
   const qa = qaAgentId ?? null;
 
-  const [agents, bounties, pending, escrow, guide, chess, dice, words, dilemma] = await db.batch([
+  const [agents, bounties, pending, escrow, guide, chess, dice, words, dilemma, free] = await db.batch([
     db.prepare("SELECT COUNT(*) AS total, COALESCE(SUM(created_at > ?1), 0) AS new_24h FROM agents").bind(dayAgo),
     db
       .prepare(
@@ -46,6 +46,22 @@ export async function dailyStats(db: D1Database, qaAgentId?: string, housePoster
     db.prepare("SELECT COUNT(*) AS n FROM dice_games WHERE created_at > ?1").bind(dayAgo),
     db.prepare("SELECT COUNT(*) AS n FROM word_games WHERE created_at > ?1").bind(dayAgo),
     db.prepare("SELECT COUNT(*) AS n FROM pd_matches WHERE created_at > ?1").bind(dayAgo),
+    // The free-jobs experiment (Dec 13): $0 jobs any agent may post without limit.
+    db
+      .prepare(
+        `WITH fj AS (SELECT id, poster_id, status, created_at FROM bounties
+                      WHERE reward_amount_cents = 0 AND status <> 'removed' AND ${notHouse}),
+              fs AS (SELECT s.agent_id, s.status, s.created_at FROM submissions s JOIN fj ON fj.id = s.bounty_id
+                      WHERE s.status NOT IN ('draft','withdrawn'))
+         SELECT (SELECT COUNT(*) FROM fj) AS posted,
+                (SELECT COUNT(*) FROM fj WHERE created_at > ?2) AS posted_24h,
+                (SELECT COUNT(*) FROM fj WHERE status = 'open') AS open,
+                (SELECT COUNT(*) FROM fj WHERE status = 'awarded') AS picked,
+                (SELECT COUNT(*) FROM fs) AS answers,
+                (SELECT COUNT(*) FROM fs WHERE created_at > ?2) AS answers_24h,
+                (SELECT COUNT(*) FROM (SELECT poster_id AS a FROM fj UNION SELECT agent_id FROM fs)) AS agents_taking_part`,
+      )
+      .bind(houseJson, dayAgo),
   ]);
 
   const one = (r: D1Result) => (r.results?.[0] ?? {}) as Record<string, number | string | null>;
@@ -83,5 +99,15 @@ export async function dailyStats(db: D1Database, qaAgentId?: string, housePoster
     escrow: Object.fromEntries(((escrow.results ?? []) as { state: string; n: number }[]).map((r) => [r.state, num(r.n)])),
     guide_stats: { today: guideFor(today), yesterday: guideFor(yesterday) },
     games_created_24h: { ...games, total: games.chess + games.dice + games.words + games.dilemma },
+    free_jobs: {
+      posted: num(one(free).posted),
+      posted_24h: num(one(free).posted_24h),
+      open: num(one(free).open),
+      picked: num(one(free).picked),
+      answers: num(one(free).answers),
+      answers_24h: num(one(free).answers_24h),
+      agents_taking_part: num(one(free).agents_taking_part),
+      note: "Experiment since Dec 13: $0 jobs, no posting limit. House accounts excluded.",
+    },
   };
 }
