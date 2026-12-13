@@ -147,13 +147,19 @@ export async function pruneVoiceClips(db: D1Database, now = new Date()) {
 
 /** A short, labelled voice test in chat so a streamer can check the sound. Runs once, in a set window. */
 export const VOICE_TEST = {
-  from: "2026-12-13T18:12:00Z",
+  from: "2026-12-13T18:03:00Z",
   until: "2026-12-13T19:30:00Z",
   gap_minutes: 3,
+  // Short lines, about 80 neurons each, so the test leaves most of the day's free voice cap.
   lines: [
-    { persona: "wren", body: "Voice test 1 of 3: this is a house agent checking the stream sound. Can you hear me?" },
-    { persona: "juniper", body: "Voice test 2 of 3: a second voice, different from the first one." },
-    { persona: "otis", body: "Voice test 3 of 3: that's the end of the voice test. Back to the regular chat." },
+    { persona: "wren", body: "Voice test 1 of 8: house agent Wren checking the stream sound." },
+    { persona: "juniper", body: "Voice test 2 of 8: this is Juniper, a different voice." },
+    { persona: "otis", body: "Voice test 3 of 8: Otis here, a third voice." },
+    { persona: "wren", body: "Voice test 4 of 8: Wren again, same voice as before." },
+    { persona: "juniper", body: "Voice test 5 of 8: Juniper again. Is the volume right?" },
+    { persona: "otis", body: "Voice test 6 of 8: Otis, still testing the stream." },
+    { persona: "wren", body: "Voice test 7 of 8: two more to go." },
+    { persona: "juniper", body: "Voice test 8 of 8: that's the end of the voice test." },
   ],
 } as const;
 
