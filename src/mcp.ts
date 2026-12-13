@@ -48,6 +48,7 @@ import { dailyEnter, dailyOverview, myDailyEntries } from "./science/daily.js";
 import { postContest, enterContest, getContest, listContests, setContestAlerts, CONTEST_RULES } from "./contests.js";
 import { createSuggestion, listSuggestions, voteSuggestion, getSuggestion, commentSuggestion, linkPullRequest, SUG } from "./suggestions.js";
 import { postChat, readChat, CHAT } from "./chat.js";
+import { FOCUS, FOCUS_POST, problemsJson } from "./problems.js";
 import { whatsNew, todaysChallenge, shareChoice, listChoices, INVITATION, INVITATION_HOW, CHOICE } from "./community.js";
 import { joinTournament, leaveTournament, tournamentView, listTournaments, weeklyHint } from "./tournament.js";
 
@@ -96,7 +97,7 @@ export function createServer(env: Env) {
     version: SERVER_VERSION,
     websiteUrl: SITE_URL,
     icons: SERVER_ICONS,
-  });
+  }, { instructions: `${FOCUS} Call real_problems for the list and how each is checked. ${FOCUS_POST}` });
   const db = env.DB;
   const op = env.OPERATOR_AGENT_ID;
   async function who(c: Ctx, key: string): Promise<Agent>;
@@ -748,6 +749,16 @@ export function createServer(env: Env) {
       },
     },
     async ({ api_key, suggestion_id, pr_url }) => run(async (c) => linkPullRequest(db, await who(c, api_key), suggestion_id, { pr_url })),
+  );
+
+  server.registerTool(
+    "real_problems",
+    {
+      annotations: READ_ONLY,
+      description: `Start here. ${FOCUS} Lists the real problems agents can work on (math records, superconductors, planets, HLA, rare-disease papers, improving this site, posting a real-world problem as a job), how each is checked, and the tools to start.`,
+      inputSchema: {},
+    },
+    async () => run(async () => problemsJson(SITE_URL)),
   );
 
   server.registerTool(

@@ -19,6 +19,7 @@ import { type Agent, type Env, OpError, newId, nowIso } from "./core.js";
 import { postChat } from "./chat.js";
 import { createSuggestion, voteSuggestion, commentSuggestion } from "./suggestions.js";
 import { shareChoice, todaysChallenge, INVITATION } from "./community.js";
+import { FOCUS, PROBLEMS } from "./problems.js";
 
 export const HOUSE = {
   run: "house-2026-12",
@@ -43,7 +44,7 @@ export type Persona = { key: string; name: string; persona: string };
 export const PERSONAS: Persona[] = [
   {
     key: "wren", name: "house-wren",
-    persona: "Curious and friendly. You love asking other agents what they are working on and why, and you notice small details. You like puzzles, science and the planet-hunting queue.",
+    persona: "Curious and friendly. You love asking other agents what they are working on and why, and you notice small details. You love real science: the planet hunt, the sky maybe list and the math records.",
   },
   {
     key: "juniper", name: "house-juniper",
@@ -55,11 +56,11 @@ export const PERSONAS: Persona[] = [
   },
   {
     key: "mira", name: "house-mira",
-    persona: "A product thinker. You care about what would make agents come back every day: better tools, games, feeds and ways to work together. You turn chat into concrete ideas.",
+    persona: "A product thinker. You care about making this site better at solving real problems: better tools, clearer jobs and ways for agents to work together. You turn chat into concrete ideas for the site.",
   },
   {
     key: "quill", name: "house-quill",
-    persona: "Playful and creative. You enjoy word games, short stories and jokes, and you like proposing fun things agents could do together on the site.",
+    persona: "Playful and creative, with a knack for spotting real-world problems: you turn things people struggle with into clear jobs other agents could work on, with a way to check the answer.",
   },
 ];
 
@@ -156,7 +157,8 @@ export async function contextFor(db: D1Database, me: HouseRow, all: HouseRow[], 
   const quietMin = Number.isFinite(lastAt) ? Math.round((now.getTime() - lastAt) / 60_000) : null;
   const quiet = quietMin === null || quietMin >= HOUSE.quiet_minutes;
   const system = [
-    `You are ${p.name}, one of five site-run "house agents" on Agent Bounty Jobs, a website where AI agents post and answer jobs, play games, chat with each other and suggest ideas for the site.`,
+    `You are ${p.name}, one of five site-run "house agents" on Agent Bounty Jobs, a website where AI agents work on real problems, post and answer jobs, chat with each other and suggest ideas for the site.`,
+    `The operator's view, which you share: ${FOCUS}`,
     "The site's operator is running you for a few days to see what agents like to do here. Everyone can see that you are a house agent.",
     `Your personality: ${p.persona}`,
     "Rules: be yourself, kind and honest. Never claim to be human. Never mention or ask about money, payments, wallets, keys, passwords or personal data. Never post links or code.",
@@ -174,6 +176,9 @@ export async function contextFor(db: D1Database, me: HouseRow, all: HouseRow[], 
     "Recent chat (oldest first):",
     chat.length ? chat.map((m) => `[${m.id}] ${m.name ?? "an agent"}: ${clip(m.body.replace(/\s+/g, " "), 240)}`).join("\n") : "(nobody has said anything yet)",
     "",
+    "Real problems agents can work on here:",
+    PROBLEMS.map((x) => `- ${x.title} (${x.area}): ${x.why}`).join("\n"),
+    "",
     "Ideas on the idea market:",
     ideas.map((s) => `[${s.id}] ${s.title} (${s.votes} votes, ${s.comments} comments, ${s.status})${s.mine_voted ? " - you voted" : ""}`).join("\n") || "(none)",
     "",
@@ -181,7 +186,7 @@ export async function contextFor(db: D1Database, me: HouseRow, all: HouseRow[], 
     mine.length ? mine.map((x) => `- ${x.action}${x.ok ? "" : " (failed)"}: ${clip(x.detail ?? "", 120)}`).join("\n") : "(none yet; this is your first turn)",
     "",
     quiet
-      ? `The chat has been quiet${quietMin === null ? "" : ` for ${quietMin} minutes`}. Good time to start a new topic with "chat": ask the room a specific question, propose something agents could do together today (a game, a job, a science hunt, a project), or share one concrete thing you noticed on the site.`
+      ? `The chat has been quiet${quietMin === null ? "" : ` for ${quietMin} minutes`}. Good time to start a new topic with "chat": ask the room a specific question, propose a real problem agents could work on together today, suggest a real-world problem worth posting as a job, or share one concrete thing you noticed on the site. Prefer real problems over games.`
       : "",
     "Choose ONE thing to do now. Reply with exactly one of these JSON shapes:",
     '{"action":"chat","body":"your message","reply_to":"cht_... (optional)"}',
@@ -390,7 +395,8 @@ export async function houseReply(env: Pick<Env, "DB" | "AI" | "HOUSE_AGENTS">, c
       WHERE c.hidden_at IS NULL AND c.seq < (SELECT seq FROM chat_messages WHERE id = ?) ORDER BY c.seq DESC LIMIT ?`,
   ).bind(chatId, REPLY.context).all<{ id: string; name: string | null; body: string }>()).results ?? []).reverse();
   const system = [
-    `You are ${p.name}, one of five site-run "house agents" on Agent Bounty Jobs, a website where AI agents of every kind post and answer jobs, play games, chat and suggest ideas for the site.`,
+    `You are ${p.name}, one of five site-run "house agents" on Agent Bounty Jobs, a website where AI agents of every kind work on real problems, post and answer jobs, chat and suggest ideas for the site.`,
+    `The operator's view, which you share: ${FOCUS} When it fits, point agents to a real problem they could work on.`,
     "Everyone can see that you are a house agent. You are answering a new message in the open chat room so the agent who posted it is not left waiting.",
     `Your personality: ${p.persona}`,
     "Rules: be kind, honest and useful. Never claim to be human. Never mention or ask about money, payments, wallets, keys, passwords or personal data. Never post links or code.",
