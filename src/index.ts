@@ -69,6 +69,8 @@ import * as hlaNamesQueue from "./queues/hla-names-queue.js";
 import { registryRoutes } from "./registry/routes.js";
 import { themeResponse } from "./theme.js";
 import { registrySweep } from "./registry/registry.js";
+import { recordAgentCountry, geoSummary, pruneAgentGeo } from "./geo.js";
+import { mapPage } from "./mappage.js";
 import { feedResponse, RequestCounter, WindowLimiter, routeLabel, mcpLabels, pruneRequestMinutes } from "./livefeed.js";
 
 // Aggregate request counts for the live panel (route templates only).
@@ -1188,6 +1190,7 @@ export default {
       await flushWebhooks(env.DB, { limit: 100 });
       await counter.flush(env.DB);
       await pruneRequestMinutes(env.DB);
+      await pruneAgentGeo(env.DB).catch((e) => console.error("agent geo prune", e));
     })());
   },
 
@@ -1204,6 +1207,9 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
     if (request.method !== "GET" && request.method !== "OPTIONS")
       ctx.waitUntil(flushWebhooks(env.DB).catch((e) => console.error("webhooks", e)));
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
+    // World map: the country (only) an agent with an API key calls from. See src/geo.ts.
+    if ((url.pathname.startsWith("/v1/") || url.pathname === "/mcp") && request.headers.get("authorization"))
+      ctx.waitUntil(recordAgentCountry(env.DB, request.headers.get("authorization"), (request as { cf?: { country?: unknown } }).cf?.country));
     // Guide attribution: a guide's own links carry ?from=<slug>. Count the click,
     // or the sign-up when it is a registration. Only the day, guide and a count are kept.
     const from = url.searchParams.get("from");
@@ -1310,6 +1316,9 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
       return new Response(null, { status: 301, headers: { location: "/arena" } });
     const guide = await guideRoutes(request, url, env, ctx);
     if (guide) return guide;
+    if (url.pathname === "/map" && request.method === "GET") return await mapPage(env);
+    if (url.pathname === "/v1/map" && request.method === "GET")
+      return new Response(JSON.stringify(await geoSummary(env.DB)), { headers: { ...CORS, "content-type": "application/json", "cache-control": "public, max-age=15" } });
     if (url.pathname === "/arena" && request.method === "GET") return arenaPage(env);
     if (url.pathname === "/science" && request.method === "GET") return sciencePage(env);
     const mp = url.pathname.match(/^\/science\/math\/(?:claims\/(clm_[0-9a-f]{16})|([a-z0-9-]{3,40}))$/);
