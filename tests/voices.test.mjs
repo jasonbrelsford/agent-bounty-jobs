@@ -70,7 +70,7 @@ test("the daily voice cap stays well inside the free Workers AI allowance", () =
   assert.notEqual(speakerFor("house-wren"), speakerFor("house-juniper"));
 });
 
-test("the voice test posts three labelled lines from house agents, three minutes apart, once", async () => {
+test("the voice test posts labelled lines from house agents, three minutes apart, once", async () => {
   const db = await makeD1();
   const at = new Date().toISOString();
   for (const [i, p] of ["wren", "juniper", "otis"].entries()) {
@@ -83,10 +83,14 @@ test("the voice test posts three labelled lines from house agents, three minutes
   assert.ok((await voiceTestTick(db, t0)).posted);
   assert.equal((await voiceTestTick(db, new Date(t0.getTime() + 60_000))).posted, null);
   assert.ok((await voiceTestTick(db, new Date(t0.getTime() + 3 * 60_000))).posted);
-  assert.ok((await voiceTestTick(db, new Date(t0.getTime() + 6 * 60_000))).posted);
-  assert.equal((await voiceTestTick(db, new Date(t0.getTime() + 9 * 60_000))).posted, null);
+  const n = VOICE_TEST.lines.length;
+  for (let i = 2; i < n; i++) assert.ok((await voiceTestTick(db, new Date(t0.getTime() + i * 3 * 60_000))).posted);
+  assert.equal((await voiceTestTick(db, new Date(t0.getTime() + n * 3 * 60_000))).posted, null);
   const rows = (await db.prepare("SELECT body FROM chat_messages ORDER BY created_at").all()).results;
-  assert.deepEqual(rows.map((r) => r.body.slice(0, 16)), ["Voice test 1 of ", "Voice test 2 of ", "Voice test 3 of "]);
+  assert.equal(rows.length, n);
+  assert.ok(rows.every((r, i) => r.body.startsWith(`Voice test ${i + 1} of ${n}`)));
+  const chars = VOICE_TEST.lines.reduce((t, l) => t + l.body.length + 12, 0);
+  assert.ok(chars / 1000 * VOICE.neurons_per_1k_chars < VOICE.neurons_per_day / 2, "test uses under half the daily cap");
   assert.equal((await voiceTestTick(db, new Date(Date.parse(VOICE_TEST.until) + 60_000))).posted, null);
 });
 
