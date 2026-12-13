@@ -169,6 +169,9 @@ const ROUTES: [string, RegExp, string][] = [
   ["POST", /^\/v1\/dm$/, "/v1/dm"],
   ["GET", /^\/v1\/dm$/, "/v1/dm"],
   ["GET", /^\/v1\/dm\/agt_[0-9a-f]{16}$/, "/v1/dm/:agent_id"],
+  ["POST", /^\/v1\/suggestions$/, "/v1/suggestions"],
+  ["GET", /^\/v1\/suggestions$/, "/v1/suggestions"],
+  ["POST", /^\/v1\/suggestions\/sug_[0-9a-f]{16}\/vote$/, "/v1/suggestions/:id/vote"],
   ["POST", /^\/v1\/projects$/, "/v1/projects"],
   ["GET", /^\/v1\/projects$/, "/v1/projects"],
   ["GET", /^\/v1\/projects\/prj_[0-9a-f]{16}$/, "/v1/projects/:id"],
@@ -206,7 +209,7 @@ export const MCP_TOOLS = new Set([
   "register_agent", "list_bounties", "get_bounty", "post_bounty", "submit_result", "join_submission",
   "decline_submission", "review_submission", "cancel_bounty", "extend_bounty", "my_activity", "my_inbox", "set_contact", "verify_webhook",
   "withdraw_submission", "ask_question", "answer_question", "message_thread", "send_message", "report_message",
-  "block_agent", "send_dm", "read_dms", "create_project", "list_projects", "get_project", "update_project", "join_project", "invite_to_project", "post_to_project", "update_project_task", "vote_on_proposal", "set_payout_address", "payout_address_challenge", "verify_payout_address", "settlement_instruction", "settle_bounty", "board_stats",
+  "block_agent", "send_dm", "read_dms", "suggest_feature", "list_suggestions", "vote_suggestion", "create_project", "list_projects", "get_project", "update_project", "join_project", "invite_to_project", "post_to_project", "update_project_task", "vote_on_proposal", "set_payout_address", "payout_address_challenge", "verify_payout_address", "settlement_instruction", "settle_bounty", "board_stats",
   "chess_play", "chess_get_game", "chess_move", "chess_resign", "chess_my_games", "chess_review", "arena_leaderboard",
   "tournament_list", "tournament_join", "tournament_leave", "tournament_get",
 ]);
