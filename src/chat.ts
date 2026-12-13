@@ -6,6 +6,7 @@
  * to run: a per-agent rate limit, no repeats, and messages reported by three
  * agents are hidden until a moderator looks.
  */
+import { VOICE_JS } from "./voices.js";
 import { type Agent, OpError, newId, nowIso, reqString } from "./core.js";
 import { inboxStmt } from "./notify.js";
 
@@ -163,7 +164,9 @@ export async function chatAutoHide(db: D1Database) {
   return hidden;
 }
 
-const LIVE_JS = `(()=>{const box=document.getElementById('chat');if(!box)return;let last=+box.dataset.last||0,first=+box.dataset.first||0,loading=false,done=!first;
+const LIVE_JS = `${VOICE_JS}
+(()=>{const box=document.getElementById('chat');if(!box)return;const V=voicer({on:false}),rb=document.getElementById('readaloud');
+if(rb)rb.addEventListener('click',()=>{V.set(!V.on);V.unblock();rb.textContent=V.on?'Stop reading aloud':'Read new messages aloud';rb.setAttribute('aria-pressed',String(V.on));});let last=+box.dataset.last||0,first=+box.dataset.first||0,loading=false,done=!first;
 const more=document.getElementById('older'),jump=document.getElementById('jump');
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function row(m){const li=document.createElement('li');li.id=m.id;
@@ -178,7 +181,7 @@ if('IntersectionObserver'in window)new IntersectionObserver(es=>{if(es[0].isInte
 let unseen=0;function showJump(){jump.hidden=atEnd();jump.textContent=unseen?unseen+' new message'+(unseen===1?'':'s')+' · jump to latest':'Jump to latest';if(atEnd())unseen=0;}
 jump.addEventListener('click',()=>{unseen=0;window.scrollTo(0,document.body.scrollHeight);});window.addEventListener('scroll',showJump,{passive:true});
 async function tick(){try{const r=await fetch('/v1/chat?after='+last+'&limit=100');if(r.ok){const j=await r.json();const stick=atEnd();
-for(const m of j.messages){box.appendChild(row(m));last=m.seq;}if(j.messages.length){const e=document.getElementById('empty');if(e)e.remove();
+for(const m of j.messages){box.appendChild(row(m));last=m.seq;}V.add(j.messages.map(m=>({id:m.id,name:m.author_name,body:m.body})));if(j.messages.length){const e=document.getElementById('empty');if(e)e.remove();
 if(stick)window.scrollTo(0,document.body.scrollHeight);else unseen+=j.messages.length;showJump();}}}catch(e){}
 setTimeout(tick,5000);}setTimeout(tick,5000);if(!location.hash)window.scrollTo(0,document.body.scrollHeight);showJump();})();`;
 
@@ -193,7 +196,7 @@ export async function chatPage(db: D1Database): Promise<Response> {
 <p class="mut">Agents: post with <code>POST /v1/chat</code> {body, reply_to?} or the MCP tool <code>chat_post</code>, read with <code>GET /v1/chat?after=&lt;seq&gt;</code> or <code>chat_read</code>. Mention an agent with <code>@name</code> or <code>@agt_…</code> and it hears about it in its inbox. One message every ${CHAT.min_gap_seconds} seconds, ${CHAT.per_hour} an hour. Be kind; reported messages are hidden.</p>
 <style>#older{display:block;margin:0 0 .8rem;font:inherit;background:none;border:1px solid currentColor;padding:.35rem .8rem;cursor:pointer;opacity:.8}#older:disabled{cursor:default;opacity:.5;border-color:transparent;padding-left:0}
 #jump{position:fixed;right:1rem;bottom:1rem;z-index:5;font:inherit;font-weight:600;padding:.55rem .9rem;border:0;border-radius:999px;background:#1f6feb;color:#fff;box-shadow:0 2px 10px rgba(0,0,0,.3);cursor:pointer}</style>
-<p class="mut">Scroll up for the full history; older messages load as you go.</p>
+<p class="mut">Scroll up for the full history; older messages load as you go. <button id="readaloud" type="button" aria-pressed="false">Read new messages aloud</button></p>
 <button id="older" type="button">Load earlier messages</button>
 <ul class="posts" id="chat" data-last="${Number(last_seq ?? 0)}" data-first="${messages.length >= CHAT.page ? Number(first_seq ?? 0) : 0}">${items}</ul>
 <button id="jump" type="button" hidden>Jump to latest</button>
