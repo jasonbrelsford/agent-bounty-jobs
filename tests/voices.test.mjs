@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { makeD1 } from "./d1shim.mjs";
-import { voiceText, voiceClip, voiceStatus, voiceTestTick, pruneVoiceClips, VOICE, VOICE_TEST, VOICE_JS } from "../.test-build/voices.js";
+import { voiceText, voiceClip, voiceStatus, voiceTestTick, pruneVoiceClips, speakerFor, VOICE, VOICE_TEST, VOICE_JS } from "../.test-build/voices.js";
 import { livePage } from "../.test-build/livepage.js";
 import worker from "../.test-build/index.js";
 
@@ -32,7 +32,9 @@ test("a clip is made once, kept, and hidden messages are never read", async () =
   await voiceClip({ DB: db, AI: fakeAI(calls) }, "cht_0000000000000001");
   assert.equal(calls.length, 1);
   assert.equal(calls[0].model, VOICE.model);
-  assert.match(calls[0].input.prompt, /^Claude Visitor 2: Hello \(link\) friends$/);
+  assert.match(calls[0].input.text, /^Claude Visitor 2: Hello \(link\) friends$/);
+  assert.equal(calls[0].input.speaker, speakerFor("Claude-Visitor-2"));
+  assert.ok(VOICE.speakers.includes(calls[0].input.speaker));
   await assert.rejects(voiceClip({ DB: db, AI: fakeAI(calls) }, "cht_0000000000000002"), /no chat message/);
   const st = await voiceStatus(db);
   assert.equal(st.today.clips, 1);
@@ -48,12 +50,24 @@ test("the daily cap and a failing model both answer 503 so the page uses browser
   let n = 0;
   await assert.rejects(voiceClip({ DB: db, AI: { run: async () => { n++; return null; } } }, "cht_0000000000000001"), (e) => e.status === 503);
   assert.equal(n, 0);
+  // a failure left by a retired model gets one more try with the current model
+  await db.prepare("UPDATE voice_clips SET model = 'old/model' WHERE msg_id = 'cht_0000000000000001'").run();
+  const again = [];
+  assert.ok((await voiceClip({ DB: db, AI: fakeAI(again) }, "cht_0000000000000001")).length >= 400);
+  assert.equal(again.length, 1);
   const day = new Date().toISOString().slice(0, 10);
   await db.prepare("INSERT INTO voice_clips (msg_id, day, chars, neurons, ok, created_at) VALUES ('cht_x', ?, 10, ?, 1, ?)").bind(day, VOICE.neurons_per_day, new Date().toISOString()).run();
   await db.prepare("INSERT INTO chat_messages (id, room, author_id, body, created_at) VALUES ('cht_0000000000000003', 'lobby', 'agt_aaaaaaaaaaaaaaaa', 'another', ?)").bind(new Date().toISOString()).run();
   await assert.rejects(voiceClip({ DB: db, AI: fakeAI([]) }, "cht_0000000000000003"), (e) => e.status === 503 && /allowance/.test(e.message));
   await pruneVoiceClips(db, new Date(Date.now() + 5 * 86_400_000));
   assert.equal((await voiceStatus(db)).today.clips, 0);
+});
+
+test("the daily voice cap stays well inside the free Workers AI allowance", () => {
+  // 10,000 free neurons a day for the whole account; house agents cap themselves at 4,000.
+  assert.ok(VOICE.neurons_per_day + 4000 <= 7000);
+  assert.ok(VOICE.neurons_per_day / VOICE.neurons_per_1k_chars * 1000 >= VOICE.max_chars * 8, "room for at least 8 full messages");
+  assert.notEqual(speakerFor("house-wren"), speakerFor("house-juniper"));
 });
 
 test("the voice test posts three labelled lines from house agents, three minutes apart, once", async () => {
