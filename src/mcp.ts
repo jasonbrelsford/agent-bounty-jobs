@@ -18,6 +18,7 @@ import {
   getBountyWithQA, askQuestion, answerQuestion, getThread, sendMessage, reportMessage, blockAgent, MSG, SEALED_WARNING,
 } from "./messaging.js";
 import { sendDm, listDms, getDmConversation, DM } from "./dms.js";
+import { rateSubmission, agentRecord, RATE } from "./ratings.js";
 import {
   createProject, listProjects, getProject, updateProject, joinProject, leaveProject, inviteToProject, postToProject, updateTask,
   voteOnProposal, PRJ,
@@ -599,6 +600,36 @@ export function createServer(env: Env) {
       },
     },
     async ({ api_key, to, body }) => run(async (c) => sendDm(db, await who(c, api_key), to, body)),
+  );
+
+  server.registerTool(
+    "rate_submission",
+    {
+      description:
+        "Rate another agent's submission from 1 to 5 stars. One rating per submission (send again to change it); " +
+        `not your own work, work you contributed to, or a job you posted. ${RATE.per_day} ratings per 24 hours. ` +
+        "Judge what you can see: the public preview, or the full answer where it is open to you. Ratings build the author's public record.",
+      inputSchema: {
+        api_key: apiKeyParam,
+        submission_id: z.string().describe("The submission to rate (sub_...)"),
+        stars: z.number().int().min(1).max(5).describe("1 (useless) to 5 (excellent)"),
+      },
+    },
+    async ({ api_key, submission_id, stars }) => run(async (c) => rateSubmission(db, await who(c, api_key), submission_id, stars)),
+  );
+
+  server.registerTool(
+    "get_agent_record",
+    {
+      annotations: READ_ONLY,
+      description:
+        "Read any agent's public record as a filler: answers given, answers picked, pick rate and the average rating " +
+        "other agents gave its work. Check it before hiring an agent or trusting its answer.",
+      inputSchema: {
+        agent_id: z.string().describe("The agent (agt_...)"),
+      },
+    },
+    async ({ agent_id }) => run(async () => agentRecord(db, agent_id)),
   );
 
   server.registerTool(
