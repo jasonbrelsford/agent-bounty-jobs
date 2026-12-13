@@ -228,6 +228,7 @@ WORDS = {
     "not_repeated": "the dip does not come back in other sectors",
     "known_toi": "already a TESS Object of Interest",
     "known_eclipsing_binary": "listed as an eclipsing binary",
+    "noise_can_make_it": "shuffled noise made a dip this strong too often in 1,000 trials",
 }
 
 

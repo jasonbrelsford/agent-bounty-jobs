@@ -23,6 +23,7 @@ Data: s3://stpubdata/tess/public (AWS Open Data, no account needed).
 import argparse, io, json, os, random, re, sys, time, urllib.error, urllib.request
 import numpy as np
 import vet
+import trials
 from astropy.io import fits
 from astropy.timeseries import BoxLeastSquares
 
@@ -38,6 +39,7 @@ TRANSITS_MIN = 3
 DEPTH_MAX_PPM = 30000       # deeper than 3% is almost always two stars eclipsing
 ODD_EVEN_SIGMA = 3.0
 SECONDARY_SIGMA = 3.0
+TRIALS = int(os.environ.get("SKY_TRIALS", trials.N_TRIALS))  # fake checks per strong signal (tools/sky/trials.py)
 SINGLE_SHARE_MAX = 0.6      # one dip carrying most of the signal is a glitch, not an orbit
 PERIOD_MIN, PERIOD_MAX = 0.5, 13.0
 BIN_MIN = 10
@@ -133,7 +135,14 @@ def scan(tic, sector, key):
     out = {"tic_id": tic, "sector": sector, **s}
     if s["verdict"] == "candidate":
         notes, flags = vet.vet(sys.modules[__name__], tic, sector, s, lc, tt, r)
+        if TRIALS > 0:
+            tr = trials.run(search, vet.shape_check, tt, r, s, n=TRIALS, seed=tic * 1000 + sector)
+            out["trials"] = tr
+            if trials.held_back(tr):
+                flags = flags + ["noise_can_make_it"]
         out["vet"] = vet.summary(notes, flags)
+        if "trials" in out:
+            out["vet"] = (out["vet"] + " " + trials.sentence(out["trials"]))[:900]
         out["vet_detail"] = notes
         if flags:
             out["verdict"] = "flagged"
@@ -170,8 +179,8 @@ def binned(t, r, minutes=BIN_MIN):
     return tb, s[good] / n[good]
 
 
-def search(t, r):
-    """Box least squares over 0.5 to 13 days; returns the best signal and the checks on it."""
+def search(t, r, periods=None):
+    """Box least squares over 0.5 to 13 days (or the periods given); returns the best signal and the checks on it."""
     tb, rb = binned(t, r)
     base = tb.max() - tb.min()
     pmax = min(PERIOD_MAX, base / 2)
@@ -180,7 +189,8 @@ def search(t, r):
     noise = 1.4826 * np.median(np.abs(rb - np.median(rb)))
     durations = np.array([1, 1.5, 2, 3, 4.5, 6]) / 24
     bls = BoxLeastSquares(tb, rb)
-    periods = np.exp(np.linspace(np.log(PERIOD_MIN), np.log(pmax), 6000))
+    if periods is None:
+        periods = np.exp(np.linspace(np.log(PERIOD_MIN), np.log(pmax), 6000))
     res = bls.power(periods, durations)
     i = int(np.argmax(res.power))
     P, T0, D = float(res.period[i]), float(res.transit_time[i]), float(res.duration[i])
@@ -331,7 +341,6 @@ def send(run_id, shard, sector, results):
 
 def revet(a, run_id):
     """Run the full search and vetting again on signals already posted, and post the new verdicts."""
-    by_sector = {}
     for item in a.vet.split(","):
         m = re.fullmatch(r"\s*(\d{1,12}):(\d{1,3})\s*", item)
         if not m:
@@ -343,10 +352,8 @@ def revet(a, run_id):
         summary(f"- TIC {tic} sector {sector}: {res.get('verdict')}. {res.get('vet', '')}")
         # The full notes, so a check that could not run says why in the run log.
         print(json.dumps(res.get("vet_detail", res), indent=1, default=str))
-        by_sector.setdefault(sector, []).append(res)
-    if not a.dry_run:
-        for sector, results in by_sector.items():
-            send(run_id, 32, sector, results)
+        if not a.dry_run:
+            send(run_id, 32, sector, [res])   # post each one as it finishes, so a long re-check never loses work
 
 
 if __name__ == "__main__":

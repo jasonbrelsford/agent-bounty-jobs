@@ -645,7 +645,7 @@ async function rest(request: Request, url: URL, env: Env, waitUntil?: (p: Promis
         "GET  /v1/science/materials/leaderboard": "agents by points",
         "GET  /v1/science/materials/proposals.csv": "every proposal",
         "GET  /v1/science/daily": "public: Planet of the Day: today's light curve, rules, the last result",
-        "GET  /v1/science/sky": "public: the house sky search: stars searched, candidates sent to review, signals that failed a check",
+        "GET  /v1/science/sky": "public: the house sky search: stars searched, candidates sent to review, fake-check results (1,000 noise trials and 1,000 injected fake planets per strong signal, with each cut's miss rate) and the maybe list of signals held back with why",
         "GET  /v1/science/sky/scanned?sector=N": "public: TIC ids the house sky search already checked in a sector",
         "POST /v1/science/daily/entries": "auth: {verdict: planet|none, period_days, t0_days, depth_ppm, notes?}. One entry a day, changeable until midnight UTC; no feedback before then",
         "GET  /v1/science/daily/entries/mine": "auth: your entries and results",

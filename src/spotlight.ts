@@ -57,7 +57,7 @@ export async function buildSpotlight(db: D1Database, qdb?: D1Database): Promise<
   });
   if (sky) hunts.push({
     name: "House sky search", path: "/science/sky", pct: null,
-    line: `${plural(n(sky.stars_searched), "real TESS star")} searched, ${plural(n(sky.candidates), "candidate")} sent to review.`,
+    line: `${plural(n(sky.stars_searched), "real TESS star")} searched, ${plural(n(sky.candidates), "candidate")} sent to review.${sky.fake_checks?.signals ? ` Each strong signal is tested against 1,000 fake ones first.` : ""}`,
   });
   if (hq) hunts.push({
     name: "HLA name hunters", path: "/v1/queues/hla-names", pct: pct(n(hq.batches_done), n(hq.batches)),
