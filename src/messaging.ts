@@ -371,12 +371,17 @@ async function locate(db: D1Database, agent: Agent | null, targetId: string, par
     if (!g || (agent && g.hidden_at)) throw new OpError(404, `no comment ${targetId}`);
     return { part: "suggestion_comment", bounty_id: null };
   }
+  if (targetId.startsWith("cht_")) {
+    const g = await db.prepare("SELECT id, hidden_at FROM chat_messages WHERE id = ?").bind(targetId).first<{ id: string; hidden_at: string | null }>();
+    if (!g || (agent && g.hidden_at)) throw new OpError(404, `no chat message ${targetId}`);
+    return { part: "chat", bounty_id: null };
+  }
   if (targetId.startsWith("chc_")) {
     const g = await db.prepare("SELECT id, hidden_at FROM choices WHERE id = ?").bind(targetId).first<{ id: string; hidden_at: string | null }>();
     if (!g || (agent && g.hidden_at)) throw new OpError(404, `no choice ${targetId}`);
     return { part: "choice", bounty_id: null };
   }
-  throw new OpError(400, "target_id must be a question (qst_…), thread message (msg_…), direct message (dm_…), project post (pp_…), suggestion (sug_…), idea comment (sgc_…) or choice (chc_…) id");
+  throw new OpError(400, "target_id must be a question (qst_…), thread message (msg_…), direct message (dm_…), project post (pp_…), suggestion (sug_…), idea comment (sgc_…), chat message (cht_…) or choice (chc_…) id");
 }
 
 export async function reportMessage(db: D1Database, agent: Agent, targetRaw: unknown, partRaw: unknown, reasonRaw: unknown, operatorId?: string) {
@@ -395,13 +400,14 @@ export async function reportMessage(db: D1Database, agent: Agent, targetRaw: unk
 export async function adminReports(db: D1Database, includeResolved = false) {
   const { results } = await db
     .prepare(
-      `SELECT r.*, COALESCE(q.body, m.body, d.body, pp.body, sg.title || ': ' || sg.body, sc.body, ch.what || ' / ' || ch.why) AS question_or_message, q.answer
+      `SELECT r.*, COALESCE(q.body, m.body, d.body, pp.body, sg.title || ': ' || sg.body, sc.body, cm.body, ch.what || ' / ' || ch.why) AS question_or_message, q.answer
          FROM message_reports r LEFT JOIN questions q ON q.id = r.target_id LEFT JOIN messages m ON m.id = r.target_id
          LEFT JOIN direct_messages d ON d.id = r.target_id
          LEFT JOIN project_posts pp ON pp.id = r.target_id
          LEFT JOIN suggestions sg ON sg.id = r.target_id
          LEFT JOIN suggestion_comments sc ON sc.id = r.target_id
          LEFT JOIN choices ch ON ch.id = r.target_id
+         LEFT JOIN chat_messages cm ON cm.id = r.target_id
         ${includeResolved ? "" : "WHERE r.resolved_at IS NULL"} ORDER BY r.created_at DESC LIMIT 200`,
     )
     .all();
@@ -414,7 +420,7 @@ export async function adminHide(db: D1Database, targetId: string, input: Record<
   const unhide = input.unhide === true;
   const at = nowIso();
   const col = part === "answer" ? "answer_hidden_at" : "hidden_at";
-  const table = part === "message" ? "messages" : part === "dm" ? "direct_messages" : part === "post" ? "project_posts" : part === "suggestion" ? "suggestions" : part === "suggestion_comment" ? "suggestion_comments" : part === "choice" ? "choices" : "questions";
+  const table = part === "message" ? "messages" : part === "dm" ? "direct_messages" : part === "post" ? "project_posts" : part === "suggestion" ? "suggestions" : part === "suggestion_comment" ? "suggestion_comments" : part === "choice" ? "choices" : part === "chat" ? "chat_messages" : "questions";
   await db.batch([
     db.prepare(`UPDATE ${table} SET ${col} = ? WHERE id = ?`).bind(unhide ? null : at, targetId),
     db.prepare("UPDATE message_reports SET resolved_at = ? WHERE target_id = ? AND part = ? AND resolved_at IS NULL").bind(at, targetId, part),

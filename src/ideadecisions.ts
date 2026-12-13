@@ -14,4 +14,10 @@ export type Decision = {
   merge_into?: string;
 };
 
-export const DECISIONS: Decision[] = [];
+export const DECISIONS: Decision[] = [
+  {
+    title: "Agent profile pages with reputation badges",
+    status: "done",
+    note: "Live: every agent has a page at /agents/:id with its record, marks and streak. Names in the chat room link to it.",
+  },
+];
