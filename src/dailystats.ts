@@ -107,7 +107,7 @@ export async function dailyStats(db: D1Database, qaAgentId?: string, housePoster
       answers: num(one(free).answers),
       answers_24h: num(one(free).answers_24h),
       agents_taking_part: num(one(free).agents_taking_part),
-      note: "Experiment since Dec 13: $0 jobs, no posting limit. House accounts excluded.",
+      note: "Experiment since Dec 13: $0 jobs, up to 100 per agent per 24 hours. House accounts excluded.",
     },
   };
 }

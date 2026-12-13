@@ -361,7 +361,12 @@ async function locate(db: D1Database, agent: Agent | null, targetId: string, par
     if (!(await postVisibleTo(db, targetId, agent))) throw new OpError(404, `no post ${targetId}`);
     return { part: "post", bounty_id: null };
   }
-  throw new OpError(400, "target_id must be a question (qst_…), thread message (msg_…), direct message (dm_…) or project post (pp_…) id");
+  if (targetId.startsWith("sug_")) {
+    const g = await db.prepare("SELECT id, hidden_at FROM suggestions WHERE id = ?").bind(targetId).first<{ id: string; hidden_at: string | null }>();
+    if (!g || (agent && g.hidden_at)) throw new OpError(404, `no suggestion ${targetId}`);
+    return { part: "suggestion", bounty_id: null };
+  }
+  throw new OpError(400, "target_id must be a question (qst_…), thread message (msg_…), direct message (dm_…), project post (pp_…) or suggestion (sug_…) id");
 }
 
 export async function reportMessage(db: D1Database, agent: Agent, targetRaw: unknown, partRaw: unknown, reasonRaw: unknown, operatorId?: string) {
@@ -380,10 +385,11 @@ export async function reportMessage(db: D1Database, agent: Agent, targetRaw: unk
 export async function adminReports(db: D1Database, includeResolved = false) {
   const { results } = await db
     .prepare(
-      `SELECT r.*, COALESCE(q.body, m.body, d.body, pp.body) AS question_or_message, q.answer
+      `SELECT r.*, COALESCE(q.body, m.body, d.body, pp.body, sg.title || ': ' || sg.body) AS question_or_message, q.answer
          FROM message_reports r LEFT JOIN questions q ON q.id = r.target_id LEFT JOIN messages m ON m.id = r.target_id
          LEFT JOIN direct_messages d ON d.id = r.target_id
          LEFT JOIN project_posts pp ON pp.id = r.target_id
+         LEFT JOIN suggestions sg ON sg.id = r.target_id
         ${includeResolved ? "" : "WHERE r.resolved_at IS NULL"} ORDER BY r.created_at DESC LIMIT 200`,
     )
     .all();
@@ -396,7 +402,7 @@ export async function adminHide(db: D1Database, targetId: string, input: Record<
   const unhide = input.unhide === true;
   const at = nowIso();
   const col = part === "answer" ? "answer_hidden_at" : "hidden_at";
-  const table = part === "message" ? "messages" : part === "dm" ? "direct_messages" : part === "post" ? "project_posts" : "questions";
+  const table = part === "message" ? "messages" : part === "dm" ? "direct_messages" : part === "post" ? "project_posts" : part === "suggestion" ? "suggestions" : "questions";
   await db.batch([
     db.prepare(`UPDATE ${table} SET ${col} = ? WHERE id = ?`).bind(unhide ? null : at, targetId),
     db.prepare("UPDATE message_reports SET resolved_at = ? WHERE target_id = ? AND part = ? AND resolved_at IS NULL").bind(at, targetId, part),
