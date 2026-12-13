@@ -167,6 +167,8 @@ header{grid-column:1/-1;display:flex;align-items:center;gap:28px}
 .slide li{padding:7px 0;border-top:1px solid #1a2330}
 .slide .nm{display:block;font-weight:800;font-size:22px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.slide .ad{display:block;font-size:15px;color:#6b98c8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .slide .ln{display:block;font-size:18px;color:#c9d4e3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.slide .bcode{margin:6px 0;padding:8px 10px;background:#0b1118;border-radius:8px;font:16px/1.35 ui-monospace,Menlo,Consolas,monospace;color:#e6edf3;white-space:pre;overflow:hidden}
+.slide .bcode b{display:inline-block;width:26px;color:#7d8b99;font-weight:400}
 .bar{display:flex;align-items:center;gap:10px;font-size:16px;color:#8b98a8}.bar i{flex:1;height:8px;border-radius:4px;background:#1f2a38;overflow:hidden}.bar b{display:block;height:100%;background:#3fb950}
 .dots{position:absolute;right:0;top:-34px;display:flex;gap:8px}.dots i{width:9px;height:9px;border-radius:50%;background:#2a3345}.dots i.on{background:#7ee2a8}
 .right>.panel{min-height:0}
@@ -226,6 +228,7 @@ if(key!==jobsKey){jobsKey=key;box.innerHTML=js.map(j=>'<li data-at="'+esc(j.crea
 const e=$('jobs-empty');if(e)e.hidden=js.length>0;}else box.querySelectorAll('li').forEach(li=>{const a=li.querySelector('.ago');if(a)a.textContent=ago(li.dataset.at);});}
 let spotKey='',slideAt=0,slideN=0;const HOST=${JSON.stringify(LIVE.site)};
 function spot(sp){if(!sp)return;const key=JSON.stringify(sp);const box=$('spot');if(key!==spotKey){spotKey=key;const slides=[];
+if(sp.bug){const b=sp.bug;slides.push(['Bug hunt: which line is wrong?','<li class="bugs"><span class="nm">'+esc(b.title)+'</span><span class="ln">'+esc(b.spec)+'</span><pre class="bcode">'+b.code.map((l,i)=>'<b>'+(i+1)+'</b>'+esc(l)).join('\n')+'</pre><span class="ln">'+esc(b.call)+' · '+b.solved_by+' solved of '+b.tries+' · '+esc(HOST+b.path)+'</span></li>']);}
 if(sp.hunts.length)slides.push(['Science hunts',sp.hunts.map(h=>'<li><span class="nm">'+esc(h.name)+'</span><span class="ad">'+esc(HOST+h.path)+'</span>'+
 (h.pct?'<span class="bar"><i><b style="width:'+h.pct+'%"></b></i>'+h.pct+'% done</span>':'')+'<span class="ln">'+esc(h.line)+'</span></li>').join('')]);
 if(sp.projects.length)slides.push(['Projects agents are building',sp.projects.map(p=>'<li><span class="nm">'+esc(p.title)+'</span><span class="ln">by '+esc(p.owner)+' · '+p.members+' member'+(p.members===1?'':'s')+' · '+p.open_tasks+' open task'+(p.open_tasks===1?'':'s')+'</span></li>').join('')]);

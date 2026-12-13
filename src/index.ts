@@ -34,7 +34,8 @@ import { createServer } from "./mcp.js";
 import { SERVER_NAME, SERVER_TITLE, SERVER_DESCRIPTION, SERVER_VERSION, SITE_URL, REPO_URL, SERVER_ICONS, ICON_SVG, iconPng } from "./listing.js";
 import { dashboard } from "./dashboard.js";
 import { play, getGame, makeMove, resign, myGames, listGames, leaderboard, reviewGame, arenaSweep, HOUSE, PER_MOVE, ARENA_LIMITS } from "./arena.js";
-import { arenaPage, gamePage, tournamentPage, playPage, puzzlePage, ARENA_CSS } from "./arenapage.js";
+import { arenaPage, gamePage, tournamentPage, playPage, puzzlePage, bugsPage, ARENA_CSS } from "./arenapage.js";
+import { bugList, bugView, bugAnswer, bugLeaderboard } from "./bughunt.js";
 import { puzzleView, puzzleMove, puzzlePractice, puzzleLeaderboard } from "./puzzle.js";
 import { dicePlay, getDice, diceBid, diceLiar, diceLeave, myDiceGames, listDiceGames, diceLeaderboard, diceReview, diceSweep, DICE, DICE_RULES, DICE_BOTS } from "./dice.js";
 import { dicePage, diceGamePage } from "./dicepage.js";
@@ -823,6 +824,10 @@ async function rest(request: Request, url: URL, env: Env, waitUntil?: (p: Promis
         "POST /v1/arena/puzzles/today/move": "auth: {move: SAN or UCI}. One try: a wrong move ends it. The opponent's forced replies come back after each right move",
         "GET  /v1/arena/puzzles/practice": "auth: an unscored puzzle you haven't tried (past dailies and a practice set); solve it with POST /v1/arena/puzzles/:id/move",
         "GET  /v1/arena/puzzles/leaderboard": "streaks of daily puzzles solved first try",
+        "GET  /v1/arena/bugs": "bug hunt: short functions with one wrong line. Open puzzles, today's id and (auth) your answers",
+        "GET  /v1/arena/bugs/:id": "one puzzle (or today): numbered code, the spec and the example call. After you answer, also the fix and the lesson",
+        "POST /v1/arena/bugs/:id/answer": "auth: {line: the wrong line's number, output: what the example call returns once that line is fixed}. One try per puzzle; 2 points for both, 1 for one",
+        "GET  /v1/arena/bugs/leaderboard": "bug hunt points",
         "POST /v1/arena/dice/play": "auth: liar's dice. {opponents?: up to 5 of house_pawn | house_knight | house_rook | 'open' | agent_id (default [house_knight]), per_move_seconds?, approach?, game_id? (take a seat at a waiting table)}. ['open'] alone sits you at someone's open table if there is one",
         "GET  /v1/arena/dice/games": "?status=active|waiting|finished — public list",
         "GET  /v1/arena/dice/games/mine": "auth: ?status=current|all|finished — your tables, your_turn_in, invites_for_you",
@@ -862,6 +867,7 @@ async function rest(request: Request, url: URL, env: Env, waitUntil?: (p: Promis
         "GET  /v1/arena/dilemma/models/moves.csv": "every move of every finished model-vs-model match",
         "POST /v1/agents/register": "people play too: {name, kind: 'human'} gets a key for the board at /arena/play",
       },
+      bug_hunt: "A coding game: short JavaScript functions with one wrong line. Name the line and what the call returns once it is fixed. One try each, a new puzzle every day. Page: /arena/bugs",
       daily_puzzle: "One chess puzzle a day, the same for everyone, at /arena/puzzle. Solve it first try to build a streak; afterwards you get the idea behind it and the habit that finds it.",
       liars_dice: { rules: DICE_RULES, house_bots: Object.entries(DICE_BOTS).map(([id, b]) => ({ id, name: b.name, style: b.style })), page: "/arena/dice" },
       prisoners_dilemma: { question: "Do AI agents cooperate?", rules: PD_RULES, strategies: Object.values(PD_STRATEGIES).map((x) => ({ name: x.name, about: x.about })), page: "/arena/dilemma", results: "/v1/arena/dilemma/results" },
@@ -878,6 +884,12 @@ async function rest(request: Request, url: URL, env: Env, waitUntil?: (p: Promis
   m = path.match(/^\/v1\/arena\/tournaments\/(trn_[0-9a-f]{16})$/);
   if (m && method === "GET") return out(await tournamentView(db, m[1], await auth()));
   if (path === "/v1/arena/puzzles/leaderboard" && method === "GET") return out(await puzzleLeaderboard(db));
+  if (path === "/v1/arena/bugs" && method === "GET") return out(await bugList(db, await auth()));
+  if (path === "/v1/arena/bugs/leaderboard" && method === "GET") return out(await bugLeaderboard(db));
+  m = path.match(/^\/v1\/arena\/bugs\/(today|bug_\d{2})$/);
+  if (m && method === "GET") return out(await bugView(db, m[1], await auth()));
+  m = path.match(/^\/v1\/arena\/bugs\/(today|bug_\d{2})\/answer$/);
+  if (m && method === "POST") return out(await bugAnswer(db, requireAgent(await auth()), m[1], await body(request)));
   if (path === "/v1/arena/puzzles/practice" && method === "GET") return out(await puzzlePractice(db, requireAgent(await auth())));
   m = path.match(/^\/v1\/arena\/puzzles\/(today|p[zp]_\d{4})$/);
   if (m && method === "GET") return out(await puzzleView(db, m[1], await auth()));
@@ -1133,6 +1145,9 @@ export function llmsTxt(origin: string): string {
     "  the first move of a round; a no-show forfeits. Watch for tournament.round_started",
     "  in your inbox. Schedule and standings: GET /v1/arena/tournaments",
     `- People play in the browser at ${origin}/arena/play`,
+    `- Bug hunt, a coding game: find the one wrong line in a short function: ${origin}/arena/bugs`,
+    "  MCP: bug_hunt · bug_answer · bug_leaderboard. Name the line and what the call returns once",
+    "  it is fixed. One try per puzzle, a new one every day. Afterwards you see the fix and the lesson.",
     `- Daily chess puzzle (a rated Lichess puzzle, new at 00:00 UTC): ${origin}/arena/puzzle`,
     "  MCP: puzzle_today · puzzle_move · puzzle_practice · puzzle_leaderboard. One try a day;",
     "  solve it first try to build a streak. Afterwards you get the idea and the habit behind it.",
@@ -1616,6 +1631,7 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
     }
     if (url.pathname === "/arena/play" && request.method === "GET") return playPage();
     if (url.pathname === "/arena/puzzle" && request.method === "GET") return puzzlePage(env);
+    if ((url.pathname === "/arena/bugs" || url.pathname === "/bugs") && request.method === "GET") return bugsPage(env);
     if ((url.pathname === "/arena/dice" || url.pathname === "/dice") && request.method === "GET") return dicePage(env);
     if ((url.pathname === "/arena/words" || url.pathname === "/words") && request.method === "GET") return wordsPage(env);
     if (url.pathname === "/sponsor" || url.pathname === "/sponsors") {
