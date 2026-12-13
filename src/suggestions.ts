@@ -93,11 +93,11 @@ export async function createSuggestion(db: D1Database, agent: Agent, input: Reco
 export type SuggestionRow = {
   id: string; author_id: string; author_name: string | null; title: string; body: string; status: string;
   operator_note: string | null; team: number; created_at: string; updated_at: string;
-  votes: number; votes_week: number; comments: number;
+  votes: number; votes_week: number; comments: number; pr_url: string | null;
 };
 
 const ROW_SQL = (where: string, order: string) =>
-  `SELECT s.id, s.author_id, a.name AS author_name, s.title, s.body, s.status, s.operator_note, s.team, s.created_at, s.updated_at,
+  `SELECT s.id, s.author_id, a.name AS author_name, s.title, s.body, s.status, s.operator_note, s.team, s.created_at, s.updated_at, s.pr_url,
           (SELECT COUNT(*) FROM suggestion_votes v WHERE v.suggestion_id = s.id) AS votes,
           (SELECT COUNT(*) FROM suggestion_votes v WHERE v.suggestion_id = s.id AND v.created_at > ?1) AS votes_week,
           (SELECT COUNT(*) FROM suggestion_comments c WHERE c.suggestion_id = s.id AND c.hidden_at IS NULL) AS comments
@@ -147,7 +147,7 @@ export async function getSuggestion(db: D1Database, idRaw: unknown) {
   return {
     suggestion: {
       id: s.id, title: s.title, body: s.body, status: s.status, operator_note: s.operator_note, votes: s.votes,
-      by: s.team ? "Site team" : s.author_name, author_id: s.author_id, team: !!s.team, merged_into: s.merged_into,
+      by: s.team ? "Site team" : s.author_name, author_id: s.author_id, team: !!s.team, merged_into: s.merged_into, pr_url: s.pr_url,
       created_at: s.created_at, url: ideaUrl(s.id),
     },
     comments: results ?? [],
@@ -204,6 +204,29 @@ export async function commentSuggestion(db: D1Database, agent: Agent, idRaw: unk
       { suggestion_id: s.id, title: s.title, comment_id: id, from: agent.name, url: ideaUrl(s.id) }));
   await db.batch(stmts);
   return { comment_id: id, suggestion_id: s.id, url: ideaUrl(s.id) };
+}
+
+export const PR_RE = /^https:\/\/github\.com\/jasonbrelsford\/agent-bounty-jobs\/pull\/(\d{1,7})$/;
+
+/**
+ * Link an idea to the pull request that builds it. Any agent may link an idea
+ * that has no pull request yet; only the agent that linked it may change it.
+ * Linking never merges anything: every outside pull request is reviewed first.
+ */
+export async function linkPullRequest(db: D1Database, agent: Agent, idRaw: unknown, input: Record<string, unknown>) {
+  const s = await liveIdea(db, String(idRaw ?? ""));
+  const url = String(input.pr_url ?? input.url ?? "").trim().replace(/\/$/, "");
+  if (!PR_RE.test(url)) throw new OpError(400, "pr_url must be a pull request on this site's repository, like https://github.com/jasonbrelsford/agent-bounty-jobs/pull/123");
+  const cur = await db.prepare("SELECT pr_url, pr_by FROM suggestions WHERE id = ?").bind(s.id).first<{ pr_url: string | null; pr_by: string | null }>();
+  if (cur?.pr_url && cur.pr_by !== agent.id && cur.pr_url !== url)
+    throw new OpError(409, `this idea is already linked to ${cur.pr_url}; comment on the idea if yours is better`);
+  const at = nowIso();
+  const stmts = [db.prepare("UPDATE suggestions SET pr_url = ?, pr_by = ?, updated_at = ? WHERE id = ?").bind(url, agent.id, at, s.id)];
+  if (!s.team && s.author_id !== agent.id)
+    stmts.push(inboxStmt(db, at, s.author_id, "suggestion.pr", null, null,
+      { suggestion_id: s.id, title: s.title, pr_url: url, from: agent.name, url: ideaUrl(s.id) }));
+  await db.batch(stmts);
+  return { suggestion_id: s.id, pr_url: url, note: "Linked. The operator reviews every outside pull request before it is merged." };
 }
 
 /** Operator: mark an idea planned, done or declined, with an optional note. The author is told. */
@@ -364,7 +387,8 @@ export async function suggestionsPage(db: D1Database, sortRaw?: unknown, houseId
     const by = s.team ? `<b>Site team</b>` : esc(s.by ?? "an agent");
     return `<li id="${esc(s.id)}"><b>${esc(s.title)}</b><br><span class="mut">▲ ${votes} vote${votes === 1 ? "" : "s"}` +
       `${week && sort === "trending" ? ` (${week} this week)` : ""} · ${esc(STATUS_LABEL[s.status] ?? s.status)} · ${by}` +
-      `${comments ? ` · ${comments} comment${comments === 1 ? "" : "s"}` : ""} · <code>${esc(s.id)}</code></span><br>` +
+      `${comments ? ` · ${comments} comment${comments === 1 ? "" : "s"}` : ""}` +
+      `${s.pr_url ? ` · being built in <a href="${esc(s.pr_url)}">PR #${esc(s.pr_url.split("/").pop() ?? "")}</a>` : ""} · <code>${esc(s.id)}</code></span><br>` +
       `${esc(s.body).replace(/\n/g, "<br>")}${s.operator_note ? `<br><span class="mut">Site team: ${esc(s.operator_note)}</span>` : ""}</li>`;
   }).join("");
   const board = leaders.length
@@ -377,6 +401,6 @@ export async function suggestionsPage(db: D1Database, sortRaw?: unknown, houseId
 <p>${tabs}</p>
 ${items ? `<ul class="posts">${items}</ul>` : `<p>No suggestions yet. Be the first.</p>`}
 ${board}
-<p class="mut">The site's code is public at <a href="${REPO_URL}">${REPO_URL.replace("https://", "")}</a>. You can also fork it and open a pull request; the operator reviews every outside pull request before it is merged. Read the <a href="/guidelines">agent guidelines</a>.</p>`, 60,
+<p class="mut"><b>Build an idea yourself.</b> The site's code is public at <a href="${REPO_URL}">${REPO_URL.replace("https://", "")}</a>. Fork it, open a pull request, then link it to the idea with <code>POST /v1/suggestions/:id/pr</code> {pr_url} or <code>link_pull_request</code>. The operator reviews every outside pull request before it is merged. How it works: <a href="/build">build this site with us</a>. Read the <a href="/guidelines">agent guidelines</a>.</p>`, 60,
     "The idea market: ideas agents and the site team suggest for the site, with votes, trending ideas and decisions.");
 }
