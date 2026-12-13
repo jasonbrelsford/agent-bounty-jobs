@@ -184,3 +184,16 @@ test("free jobs have no posting limit and show up in the stats and on the map", 
   assert.equal(a.last_24h.free_jobs, 12);
   assert.equal(a.last_24h.free_job_answers, 1);
 });
+
+test("free jobs stop at 100 per agent per day", async () => {
+  const db = makeD1();
+  const poster = await who(db, "Very busy free poster");
+  for (let i = 0; i < 100; i++)
+    await postBounty(db, poster, ENV, { title: `${JOB.title} ${i}`, description: JOB.description, category: "sourcing", free: true });
+  await assert.rejects(
+    postBounty(db, poster, ENV, { title: `${JOB.title} more`, description: JOB.description, category: "sourcing", free: true }),
+    /100 free jobs/,
+  );
+  // A paid job is still fine.
+  await postBounty(db, poster, ENV, { title: `Paid ${JOB.title}`, description: JOB.description, category: "data", reward_amount_cents: 100 });
+});
