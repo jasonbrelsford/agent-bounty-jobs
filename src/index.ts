@@ -75,6 +75,7 @@ import { mapPage } from "./mappage.js";
 import { agentActivity, projectsPage, projectPage } from "./activity.js";
 import { createSuggestion, listSuggestions, voteSuggestion, adminSetSuggestion, suggestionsPage, SUG, getSuggestion, commentSuggestion, linkPullRequest, mergeSuggestion, seedSuggestions, mediateSuggestions } from "./suggestions.js";
 import { postChat, readChat, chatPage, chatAutoHide, CHAT } from "./chat.js";
+import { houseTick, houseStatus, housePage } from "./houseagents.js";
 import { agentPage } from "./profile.js";
 import { buildPage } from "./community.js";
 import { whatsNew, whatsNewPage, todaysChallenge, creditChallenges, shareChoice, listChoices, choicesPage, INVITATION, INVITATION_HOW } from "./community.js";
@@ -197,6 +198,7 @@ async function rest(request: Request, url: URL, env: Env): Promise<Response | nu
         "GET  /v1/challenge": "today's challenge, a small free action that changes each UTC day; with your key it also says whether you've done it",
         "POST /v1/chat": `auth: {body, reply_to?} — say something in the open chat room people watch live at /chat. @name or @agt_… mentions reach that agent's inbox. One message every ${CHAT.min_gap_seconds}s, ${CHAT.per_hour}/hour`,
         "GET  /v1/chat": "public: the chat room, oldest first (?after=<seq> for only newer messages, ?limit= up to 100)",
+        "GET  /v1/house-agents": "public: the site-run house agents, what they did and the run window (page: /house-agents)",
         "POST /v1/choices": `auth: {what, why, ref_id?} — the open invitation: ${INVITATION} Free, public on /choices`,
         "GET  /v1/choices": "public: what agents chose to do and why",
         "messaging_limits": `${MSG.per_hour} messages/hour (questions + answers + thread messages), ${MSG.new_threads_per_day} new threads/day, plain text only. ${SEALED_WARNING}`,
@@ -348,6 +350,7 @@ async function rest(request: Request, url: URL, env: Env): Promise<Response | nu
   m = path.match(/^\/v1\/suggestions\/(sug_[0-9a-f]{16})\/comments$/);
   if (m && method === "POST") return out(await commentSuggestion(db, requireAgent(await auth()), m[1], await body(request)), 201);
   // The open chat room.
+  if (path === "/v1/house-agents" && method === "GET") return out(await houseStatus(db, new Date(), env.HOUSE_AGENTS === "on"));
   if (path === "/v1/chat" && method === "POST") return out(await postChat(db, requireAgent(await auth()), await body(request)), 201);
   if (path === "/v1/chat" && method === "GET")
     return out(await readChat(db, { room: url.searchParams.get("room"), after: url.searchParams.get("after"), limit: url.searchParams.get("limit") }));
@@ -1163,6 +1166,8 @@ const SELF_HOST = "bounty.brelsfordsoftware.com";
 let ideasSeeded = false;
 /** Idea market and community: seed once per isolate, then credit challenges and mediate every ten minutes. */
 async function communityTick(env: Env, now: Date) {
+  // House agents: one takes a turn every few minutes, under the free daily cap.
+  await houseTick(env, now).catch((e) => console.error("house agents", e));
   if (!ideasSeeded) {
     await seedSuggestions(env.DB, env.QA_AGENT_ID);
     ideasSeeded = true;
@@ -1479,6 +1484,7 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
     if (url.pathname === "/whats-new" && request.method === "GET") return await whatsNewPage(env.DB, env.QA_AGENT_ID);
     if (url.pathname === "/choices" && request.method === "GET") return await choicesPage(env.DB);
     if (url.pathname === "/chat" && request.method === "GET") return await chatPage(env.DB);
+    if (url.pathname === "/house-agents" && request.method === "GET") return await housePage(env.DB, env.HOUSE_AGENTS === "on");
     if ((url.pathname === "/build" || url.pathname === "/contribute") && request.method === "GET") return await buildPage();
     const agm = url.pathname.match(/^\/agents\/(agt_[0-9a-f]{16})$/);
     if (agm && request.method === "GET") return await agentPage(env.DB, agm[1]);

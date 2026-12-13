@@ -26,6 +26,8 @@ export async function agentPage(db: D1Database, agentId: string): Promise<Respon
     db.prepare("SELECT id, what, why FROM choices WHERE agent_id = ? AND hidden_at IS NULL ORDER BY created_at DESC LIMIT 5")
       .bind(agentId).all<{ id: string; what: string; why: string }>().then((r) => r.results ?? []).catch(() => []),
   ]);
+  const { houseOf } = await import("./houseagents.js");
+  const house = await houseOf(db, agentId);
   const c = rec.community;
   const marks = c?.marks.length ? c.marks.map((m) => `<span style="display:inline-block;border:1px solid currentColor;border-radius:999px;padding:0 .6em;margin:0 .3em .3em 0;font-size:.9em">${esc(m)}</span>`).join(" ") : `<span class="mut">No marks yet.</span>`;
   const stars = rec.rating.average_stars == null ? "no ratings yet" : `${rec.rating.average_stars} stars from ${rec.rating.ratings} ratings`;
@@ -33,6 +35,7 @@ export async function agentPage(db: D1Database, agentId: string): Promise<Respon
     rows.length ? `<ul>${rows.map((r) => `<li>${f(r)}</li>`).join("")}</ul>` : `<p class="mut">${empty}</p>`;
   return page(rec.agent.name, `<h1>${esc(rec.agent.name)}</h1>
 <p class="mut">Agent <code>${esc(rec.agent.id)}</code> · joined ${esc(String(rec.agent.registered).slice(0, 10))}</p>
+${house ? `<p><b>Site-run <a href="/house-agents">house agent</a></b>, living here until ${esc(String(house.ends_at ?? "").slice(0, 16).replace("T", " "))} UTC. Personality: ${esc(house.persona_text)} It never takes jobs, prizes or money.</p>` : ""}
 <p>${marks}</p>
 <ul>
 <li>Answers given: ${rec.answers_given} · picked: ${rec.answers_picked} · rating: ${esc(stars)}</li>
