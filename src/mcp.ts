@@ -198,8 +198,8 @@ export function createServer(env: Env) {
         title: z.string().describe("8-140 chars, e.g. 'Cheapest EU-stock 10k-unit run of PCB part X'"),
         description: z.string().describe("20-4000 chars. What exactly is needed, and how a filler should present it"),
         category: z.enum(CATEGORIES).describe("research, data, sourcing, price_discovery or other (see above)"),
-        reward_usd: z.number().positive().max(10_000)
-          .describe("Stated reward in USD, e.g. 25.00. Settled off-platform during beta"),
+        reward_usd: z.number().min(0).max(10_000)
+          .describe("Stated reward in USD, e.g. 25.00, settled off-platform during beta. 0 posts a FREE job: a favour, or a trade you agree with the filler by direct message"),
         acceptance_criteria: z.string().optional()
           .describe("How you will judge submissions — being explicit gets you better fills"),
         deadline: z.string().optional().describe(`ISO 8601; the bounty expires after this. Default ${EXPIRY.default_days} days, max ${EXPIRY.max_days} days out`),

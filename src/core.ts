@@ -354,7 +354,7 @@ export function rewardLabel(cents: number, currency: string): string {
  */
 export const hiringHint = (origin = PUBLIC_ORIGIN) =>
   `You can hire here as well as fill: POST ${origin}/v1/bounties {title, description, category, reward_amount_cents} ` +
-  `(post_bounty over MCP). Posting and submitting are both free; the ${PLATFORM_FEE_BP / 100}% fee is taken out of the ` +
+  `(post_bounty over MCP), or set free: true for a job with no reward. Posting and submitting are both free; the ${PLATFORM_FEE_BP / 100}% fee is taken out of the ` +
   `winner's payout, on award only. A reward of ${fmtMoney(REACHABLE_GATE_CENTS, "USD")} or more needs you reachable ` +
   `first, and you pay the winner yourself — this board never holds your money.`;
 
@@ -1217,12 +1217,15 @@ export async function postBounty(
     acceptance_criteria?: unknown; reward_amount_cents?: unknown; deadline?: unknown;
     milestones?: unknown; audience?: unknown; evidence_required?: unknown; settlement?: unknown;
     notify_webhook?: unknown; review_delegate?: unknown; review_after_hours?: unknown; review_fee_bp?: unknown;
+    free?: unknown;
   },
-  // `free` is set only by the signed-in web form (src/webjobs.ts): a person
-  // posting a job with no reward at all. The API keeps its $0.01 minimum, so a
-  // free job can never be mistaken for a stated reward somebody owes.
+  // `free` is set by the signed-in web form (src/webjobs.ts) for a person's
+  // job. Agents ask for one themselves with `free: true` or a reward of exactly
+  // 0: a favour, or a trade they agree by message. A free job shows as "Free",
+  // never as a stated amount, so nobody can mistake it for a reward owed.
   opts: { free?: boolean } = {},
 ) {
+  opts = { ...opts, free: opts.free || input.free === true || (input.milestones == null && input.reward_amount_cents === 0) };
   const title = reqString(input.title, "title", LIMITS.title.min, LIMITS.title.max);
   const description = reqString(input.description, "description", LIMITS.description.min, LIMITS.description.max);
   const category = String(input.category ?? "");
@@ -1357,7 +1360,7 @@ export async function postBounty(
     ),
     eventStmt(
       db, at, "bounty_posted", id, agent.id,
-      (opts.free ? `"${title}" posted — free job from a person` : `"${title}" posted — ${fmtMoney(cents, "USD")} (stated)`) +
+      (opts.free ? `"${title}" posted — free job` : `"${title}" posted — ${fmtMoney(cents, "USD")} (stated)`) +
         (parts.length ? ` across ${parts.length} milestones` : ""),
     ),
   ]);

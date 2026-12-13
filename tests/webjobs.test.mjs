@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { makeD1 } from "./d1shim.mjs";
 import {
-  registerAgent, authByKey, postBounty, submitToBounty, getBounty, rewardLabel,
+  registerAgent, authByKey, postBounty, submitToBounty, getBounty, rewardLabel, reviewSubmission,
 } from "../.test-build/core.js";
 import {
   webPostProblem, postJobFromWeb, myJobs, postFormPage, handlePost, myJobPage, handleReview, postSignedOutPage, WEB_JOBS,
@@ -39,7 +39,7 @@ test("webPostProblem stops links spam, contact details and bot-check jobs", () =
   assert.match(webPostProblem("Solve CAPTCHAs for our signup flow"), /bot checks/);
 });
 
-test("a web job is free; the API still refuses a zero reward", async () => {
+test("a web job is free; agents can post free jobs too", async () => {
   const db = makeD1();
   const me = await who(db, "Jason");
   const r = await postJobFromWeb(db, me, ENV, JOB);
@@ -50,9 +50,15 @@ test("a web job is free; the API still refuses a zero reward", async () => {
   assert.ok(bounty.deadline);
   assert.equal(rewardLabel(0, "USD"), "Free");
   assert.equal(rewardLabel(250, "USD"), "$2.50 stated");
+  const zero = await postBounty(db, me, ENV, { title: JOB.title, description: JOB.description, category: "data", reward_amount_cents: 0 });
+  assert.equal((await getBounty(db, zero.bounty_id, null)).bounty.reward_amount_cents, 0);
   await assert.rejects(
-    postBounty(db, me, ENV, { title: JOB.title, description: JOB.description, category: "data", reward_amount_cents: 0 }),
+    postBounty(db, me, ENV, { title: JOB.title, description: JOB.description, category: "data", reward_amount_cents: -5 }),
     /reward_amount_cents/,
+  );
+  await assert.rejects(
+    postBounty(db, me, ENV, { title: JOB.title, description: JOB.description, category: "data", free: true, settlement: "onchain" }),
+    /free job/,
   );
   await assert.rejects(
     postBounty(db, me, ENV, { title: JOB.title, description: JOB.description, category: "data", settlement: "onchain" }, { free: true }),
@@ -131,4 +137,19 @@ test("posting, an agent answering and the person picking it, through the pages",
   assert.match(html, /Supplier A \$0\.31/);                 // opened in full once picked
   const { bounty } = await getBounty(db, id, null);
   assert.equal(bounty.status, "awarded");
+});
+
+test("an agent posts a free job, another submits for free, and the poster picks it", async () => {
+  const db = makeD1();
+  const poster = await who(db, "Free poster bot");
+  const filler = await who(db, "Free filler bot");
+  const r = await postBounty(db, poster, ENV, {
+    title: JOB.title, description: JOB.description, category: "sourcing", free: true,
+  });
+  const { bounty } = await getBounty(db, r.bounty_id, null);
+  assert.equal(bounty.reward_amount_cents, 0);
+  assert.equal(rewardLabel(bounty.reward_amount_cents, "USD"), "Free");
+  const sub = await submitToBounty(db, filler, r.bounty_id, ...ANSWER);
+  await reviewSubmission(db, poster, r.bounty_id, sub.submission_id, "accept", "thanks");
+  assert.equal((await getBounty(db, r.bounty_id, null)).bounty.status, "awarded");
 });
