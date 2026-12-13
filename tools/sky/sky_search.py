@@ -44,7 +44,16 @@ SINGLE_SHARE_MAX = 0.6      # one dip carrying most of the signal is a glitch, n
 PERIOD_MIN, PERIOD_MAX = 0.5, 13.0
 BIN_MIN = 10
 DUTY_MAX = 0.12           # a planet crosses its star in a small slice of its orbit
+DURATIONS_H = (1, 1.5, 2, 3, 4.5, 6)  # the dip lengths the search tries
 NOISE_MAX_PPM = 20000      # fainter or messier than this, a planet-sized dip is lost
+
+
+def shortest_fit_hours(d_hours):
+    """The search only tries a few dip lengths, so a real 1.2-hour dip is often fitted as 1.5 hours.
+    Judge the length check on the next shorter length the search tries: fake-planet checks showed
+    the exact fitted length threw out about 6% of planet-like dips, nearly all on orbits under a day."""
+    shorter = [h for h in DURATIONS_H if h < d_hours - 1e-6]
+    return shorter[-1] if shorter else d_hours
 
 
 def http(url, tries=4):
@@ -187,7 +196,7 @@ def search(t, r, periods=None):
     if pmax <= PERIOD_MIN:
         return None
     noise = 1.4826 * np.median(np.abs(rb - np.median(rb)))
-    durations = np.array([1, 1.5, 2, 3, 4.5, 6]) / 24
+    durations = np.array(DURATIONS_H) / 24
     bls = BoxLeastSquares(tb, rb)
     if periods is None:
         periods = np.exp(np.linspace(np.log(PERIOD_MIN), np.log(pmax), 6000))
@@ -230,7 +239,7 @@ def search(t, r, periods=None):
     near = (np.abs(phase) >= D / 2) & (np.abs(phase) < 1.5 * D)
     if near.sum() > 10 and -np.mean(r[near]) > 0.35 * d_all:
         flags.append("smooth_variation")   # the star brightens and dims like a wave, not a sharp dip
-    if D / P > DUTY_MAX:
+    if shortest_fit_hours(D * 24) / 24 / P > DUTY_MAX:
         flags.append("too_long_for_orbit")
     if d_all * 1e6 > DEPTH_MAX_PPM:
         flags.append("too_deep")
