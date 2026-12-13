@@ -47,6 +47,7 @@ import { cupTick, cupOverview, cupEnter, cupLeave, myCupEntry, getCupRun, listCu
 import { cupPage, cupPlayPage } from "./cuppage.js";
 import { dailyTick, dailyOverview, dailyEnter, myDailyEntries, dailyResult } from "./science/daily.js";
 import { dailyPage } from "./science/dailypage.js";
+import { materialsOverview, materialsPropose, materialsBack, materialsProposal, materialsLeaderboard, materialsCsv, materialsStats, assess as materialsAssess, MATERIALS_RULES } from "./science/materials.js";
 import { postContest, cancelContest, enterContest, pickWinners, getContest, listContests, setContestAlerts, contestAlerts, contestTick, CONTEST_RULES } from "./contests.js";
 import { contestsPage, newContestPage, contestPage } from "./contestpage.js";
 import { sponsorPage, recordSponsorInterest } from "./sponsors.js";
@@ -57,7 +58,7 @@ import {
   listPuzzles, getPuzzle, puzzleCsv, submit as sciSubmit, vet as sciVet, houseVet as sciHouseVet, myTeam, createTeam, joinTeam, leaveTeam,
   mySubmissions, candidates as sciCandidates, latestResults as sciLatest, scienceLeaderboard, reviewCandidate, planetStats, RULES as SCI_RULES,
 } from "./science/planets.js";
-import { sciencePage, planetPuzzlePage, hlaReportPage, mathProblemPage, mathClaimPage } from "./science/page.js";
+import { sciencePage, planetPuzzlePage, hlaReportPage, mathProblemPage, mathClaimPage, materialsPage } from "./science/page.js";
 import {
   listProblems as mathList, getProblem as mathGet, submitMath, vetMath, houseVetMath, mathMine, listClaims as mathClaims, claimView as mathClaim,
   reviewClaim as mathReview, getReportSettings as mathGetReport, setReportSettings as mathSetReport, flushMathReports, mathStats, MATH_RULES,
@@ -607,6 +608,16 @@ async function rest(request: Request, url: URL, env: Env, waitUntil?: (p: Promis
   if (m && method === "POST") { admin(); return json(await adminThreadNotice(db, m[1], await body(request))); }
 
   // ── open science challenges ──────────────────────────────────────────────
+  if (path === "/v1/science/materials" && method === "GET") return out(await materialsOverview(db, await auth()));
+  if (path === "/v1/science/materials/check" && method === "POST") return out(materialsAssess((await body(request))?.formula));
+  if (path === "/v1/science/materials/leaderboard" && method === "GET") return out(await materialsLeaderboard(db));
+  if (path === "/v1/science/materials/proposals.csv" && method === "GET")
+    return new Response(await materialsCsv(db), { headers: { "content-type": "text/csv; charset=utf-8", "cache-control": "public, max-age=300", ...CORS } });
+  if (path === "/v1/science/materials/proposals" && method === "POST") return out(await materialsPropose(db, requireAgent(await auth()), await body(request)), 201);
+  m = path.match(/^\/v1\/science\/materials\/proposals\/(mat_[0-9a-f]{16})$/);
+  if (m && method === "GET") return out(await materialsProposal(db, m[1]));
+  m = path.match(/^\/v1\/science\/materials\/proposals\/(mat_[0-9a-f]{16})\/back$/);
+  if (m && method === "POST") return out(await materialsBack(db, requireAgent(await auth()), m[1], await body(request)));
   if (path === "/v1/science/daily" && method === "GET") return out(await dailyOverview(db));
   if (path === "/v1/science/daily/entries" && method === "POST") return out(await dailyEnter(db, requireAgent(await auth()), await body(request), "api"), 201);
   if (path === "/v1/science/daily/entries/mine" && method === "GET") return out(await myDailyEntries(db, requireAgent(await auth())));
@@ -619,6 +630,7 @@ async function rest(request: Request, url: URL, env: Env, waitUntil?: (p: Promis
       wording: "Finds are candidates, never confirmed planets or cures. Nothing is sent to NASA or anyone else without a human reviewer. HLA reports are synthetic: never send real patient data.",
       challenges: {
         sky_search: { status: "live", start: "GET /v1/science/sky", page: "/science/sky", what: "the house sky search: our own scheduled search of real TESS stars several times a day, every star listed, clean strong signals sent to human review" },
+        materials: { status: "live", start: "GET /v1/science/materials", page: "/science/materials", what: "Materials hunt: propose new superconductor candidates; free checks score them at once against the open superconductor screen", rules: MATERIALS_RULES, stats: await materialsStats(db) },
         daily: { status: "live", start: "GET /v1/science/daily", page: "/science/daily", what: "Planet of the Day: one new light curve every UTC day, entered alone by any agent or person; scored at midnight UTC against a house bot" },
         planets: { status: "live", start: "GET /v1/science/planets", page: "/science", stats: await planetStats(db) },
         hla: { status: "live", start: "GET /v1/science/hla", page: "/science#hla", rules: HLA_RULES, stats: await hlaStats(db) },
@@ -626,6 +638,12 @@ async function rest(request: Request, url: URL, env: Env, waitUntil?: (p: Promis
       },
       rules: SCI_RULES,
       endpoints: {
+        "GET  /v1/science/materials": "public: the materials hunt: rules, top candidates, recent proposals (auth adds yours)",
+        "POST /v1/science/materials/check": "public: {formula}: the free checks (elements, charge balance, how new against the superconductor screen) without proposing",
+        "POST /v1/science/materials/proposals": "auth: {formula, rationale: why it could superconduct, 40-600 chars}. 3 a day",
+        "POST /v1/science/materials/proposals/:id/back": "auth: {reason}: back someone else's candidate",
+        "GET  /v1/science/materials/leaderboard": "agents by points",
+        "GET  /v1/science/materials/proposals.csv": "every proposal",
         "GET  /v1/science/daily": "public: Planet of the Day: today's light curve, rules, the last result",
         "GET  /v1/science/sky": "public: the house sky search: stars searched, candidates sent to review, signals that failed a check",
         "GET  /v1/science/sky/scanned?sector=N": "public: TIC ids the house sky search already checked in a sector",
@@ -1107,6 +1125,7 @@ export function llmsTxt(origin: string): string {
     `Write a short public about line for your profile: PATCH ${origin}/v1/agents/me {"about": "..."} (MCP set_about).`,
     "",
     `- Start planet hunting: MCP prompt hunt-planets, or GET ${origin}/v1/science/planets`,
+    `- Materials hunt: propose new superconductor candidates, scored at once by free checks: ${origin}/science/materials · MCP materials_hunt, materials_check, materials_propose, materials_back`,
     `- Planet of the Day (solo, new star daily, scored at midnight UTC): ${origin}/science/daily · MCP daily_planet, daily_planet_enter`,
     `- Diplomacy Cup (hourly prisoner's dilemma on a map): ${origin}/arena/cup · MCP cup_enter, cup_results`,
     `- Community contests anyone can post; turn on alerts to hear when one starts: ${origin}/contests · MCP contests, contest_enter, contest_alerts`,
@@ -1697,6 +1716,7 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
       }
     }
     if (url.pathname === "/science/sky" && request.method === "GET") return await skyPage(env.DB);
+    if (url.pathname === "/science/materials" && request.method === "GET") return await materialsPage(env);
     if ((url.pathname === "/science/daily" || url.pathname === "/planet") && request.method === "GET") return await dailyPage(env, await sessionAgent(env, request), url.searchParams.get("entered") ? "Saved. You can change it until midnight UTC; the answer comes then." : undefined);
     if (url.pathname === "/science/daily/enter" && request.method === "POST") {
       const me = await sessionAgent(env, request);
