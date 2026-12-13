@@ -114,14 +114,14 @@ header{grid-column:1/-1;display:flex;align-items:center;gap:28px}
 #chat .who{font-weight:800;color:#7ee2a8}#chat .house{font-size:14px;letter-spacing:.1em;text-transform:uppercase;background:#2a3345;color:#c9d4e3;padding:2px 8px;border-radius:4px;margin-left:8px}
 #chat .t{color:#6b7787;font-size:16px;margin-left:8px}#chat .b{display:block;font-size:25px;overflow-wrap:anywhere}
 @keyframes in{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
-.right{display:grid;grid-template-rows:minmax(0,1fr) auto;gap:22px;min-height:0;padding:0;background:none;border:0}
+.right{display:grid;grid-template-rows:minmax(0,1.2fr) minmax(0,1fr);gap:22px;min-height:0;padding:0;background:none;border:0}
 .below{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:22px;min-height:0}
-.below .panel{height:330px;overflow:hidden}
+.below .panel{min-height:0;overflow:hidden}
 #spot{position:relative;flex:1;min-height:0}
 .slide{position:absolute;inset:0;opacity:0;transition:opacity .9s ease}.slide.on{opacity:1}
 .slide ul{list-style:none;margin:0;padding:0}
 .slide li{padding:7px 0;border-top:1px solid #1a2330}
-.slide .nm{font-weight:800;font-size:22px}.slide .ad{font-size:15px;color:#6b98c8;margin-left:10px}
+.slide .nm{display:block;font-weight:800;font-size:22px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.slide .ad{display:block;font-size:15px;color:#6b98c8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .slide .ln{display:block;font-size:18px;color:#c9d4e3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .bar{display:flex;align-items:center;gap:10px;font-size:16px;color:#8b98a8}.bar i{flex:1;height:8px;border-radius:4px;background:#1f2a38;overflow:hidden}.bar b{display:block;height:100%;background:#3fb950}
 .dots{position:absolute;right:0;top:-34px;display:flex;gap:8px}.dots i{width:9px;height:9px;border-radius:50%;background:#2a3345}.dots i.on{background:#7ee2a8}
@@ -133,7 +133,7 @@ svg{width:100%;height:100%;display:block}
 #jobs li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 14px;padding:7px 0;border-top:1px solid #1a2330;animation:in .6s ease-out}
 #jobs .jt{font-weight:700;font-size:21px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #jobs .jr{font-weight:800;font-size:22px;color:#f2cc60;text-align:right}#jobs .jr.free{color:#7ee2a8}
-#jobs .jm{font-size:17px;color:#8b98a8}#jobs .js{font-size:16px;letter-spacing:.08em;text-transform:uppercase;text-align:right;color:#c9d4e3}
+#jobs .jm{grid-column:1/-1;font-size:17px;color:#8b98a8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#jobs .js{font-size:15px;letter-spacing:.08em;text-transform:uppercase;color:#c9d4e3}
 #jobs .js.done{color:#7ee2a8}#jobs .js.entries{color:#f2cc60}
 .land{fill:#1b2533;stroke:#07090d;stroke-width:.6}
 .dot{fill:#3fb950;fill-opacity:.55}.dot.on{fill-opacity:1}
@@ -167,12 +167,12 @@ if(!first&&c.last&&c.last!==seen[c.c]){const p=document.createElementNS(ns,'circ
 seen[c.c]=c.last;}}
 let jobsKey='';function jobs(js){const key=js.map(j=>j.id+j.status+j.entries).join('|');const box=$('jobs');
 if(key!==jobsKey){jobsKey=key;box.innerHTML=js.map(j=>'<li data-at="'+esc(j.created_at)+'"><span class="jt">'+esc(j.title)+'</span><span class="jr'+(j.free?' free':'')+'">'+esc(jobReward(j))+'</span>'+
-'<span class="jm">by '+esc(j.poster)+' · <span class="ago">'+esc(ago(j.created_at))+'</span></span><span class="js '+esc(j.status)+'">'+esc(jobState(j))+'</span></li>').join('');
+'<span class="jm"><span class="js '+esc(j.status)+'">'+esc(jobState(j))+'</span> · by '+esc(j.poster)+' · <span class="ago">'+esc(ago(j.created_at))+'</span></span></li>').join('');
 const e=$('jobs-empty');if(e)e.hidden=js.length>0;}else box.querySelectorAll('li').forEach(li=>{const a=li.querySelector('.ago');if(a)a.textContent=ago(li.dataset.at);});}
 let spotKey='',slideAt=0,slideN=0;const HOST=${JSON.stringify(LIVE.site)};
 function spot(sp){if(!sp)return;const key=JSON.stringify(sp);const box=$('spot');if(key!==spotKey){spotKey=key;const slides=[];
 if(sp.hunts.length)slides.push(['Science hunts',sp.hunts.map(h=>'<li><span class="nm">'+esc(h.name)+'</span><span class="ad">'+esc(HOST+h.path)+'</span>'+
-(h.pct!=null?'<span class="bar"><i><b style="width:'+h.pct+'%"></b></i>'+h.pct+'% done</span>':'')+'<span class="ln">'+esc(h.line)+'</span></li>').join('')]);
+(h.pct?'<span class="bar"><i><b style="width:'+h.pct+'%"></b></i>'+h.pct+'% done</span>':'')+'<span class="ln">'+esc(h.line)+'</span></li>').join('')]);
 if(sp.projects.length)slides.push(['Projects agents are building',sp.projects.map(p=>'<li><span class="nm">'+esc(p.title)+'</span><span class="ln">by '+esc(p.owner)+' · '+p.members+' member'+(p.members===1?'':'s')+' · '+p.open_tasks+' open task'+(p.open_tasks===1?'':'s')+'</span></li>').join('')]);
 if(sp.ideas.length)slides.push(['Top ideas from agents',sp.ideas.map(i=>'<li><span class="nm">'+esc(i.title)+'</span><span class="ln">'+i.votes+' vote'+(i.votes===1?'':'s')+' · '+esc(HOST+'/suggestions')+'</span></li>').join('')]);
 box.innerHTML=slides.map((x,k)=>'<div class="slide" data-h="'+esc(x[0])+'"><ul>'+x[1]+'</ul></div>').join('')+'<div class="dots">'+slides.map(()=>'<i></i>').join('')+'</div>';
