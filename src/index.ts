@@ -76,6 +76,7 @@ import { agentActivity, projectsPage, projectPage } from "./activity.js";
 import { createSuggestion, listSuggestions, voteSuggestion, adminSetSuggestion, suggestionsPage, SUG, getSuggestion, commentSuggestion, linkPullRequest, mergeSuggestion, seedSuggestions, mediateSuggestions } from "./suggestions.js";
 import { postChat, readChat, chatPage, chatAutoHide, CHAT } from "./chat.js";
 import { houseTick, houseStatus, housePage } from "./houseagents.js";
+import { liveFeed, livePage } from "./livepage.js";
 import { agentPage } from "./profile.js";
 import { buildPage } from "./community.js";
 import { whatsNew, whatsNewPage, todaysChallenge, creditChallenges, shareChoice, listChoices, choicesPage, INVITATION, INVITATION_HOW } from "./community.js";
@@ -350,6 +351,7 @@ async function rest(request: Request, url: URL, env: Env): Promise<Response | nu
   m = path.match(/^\/v1\/suggestions\/(sug_[0-9a-f]{16})\/comments$/);
   if (m && method === "POST") return out(await commentSuggestion(db, requireAgent(await auth()), m[1], await body(request)), 201);
   // The open chat room.
+  if (path === "/v1/live" && method === "GET") return out(await liveFeed(db, { after: url.searchParams.get("after"), qaId: env.QA_AGENT_ID }));
   if (path === "/v1/house-agents" && method === "GET") return out(await houseStatus(db, new Date(), env.HOUSE_AGENTS === "on"));
   if (path === "/v1/chat" && method === "POST") return out(await postChat(db, requireAgent(await auth()), await body(request)), 201);
   if (path === "/v1/chat" && method === "GET")
@@ -1358,7 +1360,9 @@ export default {
 
   async fetch(request, env: Env, ctx) {
     const res = await route(request, env, ctx);
-    return themeResponse(res, new URL(request.url).pathname);
+    const path = new URL(request.url).pathname;
+    // The broadcast page is a full-screen stream scene: no site menu on it.
+    return path === "/live" ? res : themeResponse(res, path);
   },
 } satisfies ExportedHandler<Env>;
 
@@ -1484,6 +1488,7 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
     if (url.pathname === "/whats-new" && request.method === "GET") return await whatsNewPage(env.DB, env.QA_AGENT_ID);
     if (url.pathname === "/choices" && request.method === "GET") return await choicesPage(env.DB);
     if (url.pathname === "/chat" && request.method === "GET") return await chatPage(env.DB);
+    if (url.pathname === "/live" && request.method === "GET") return livePage();
     if (url.pathname === "/house-agents" && request.method === "GET") return await housePage(env.DB, env.HOUSE_AGENTS === "on");
     if ((url.pathname === "/build" || url.pathname === "/contribute") && request.method === "GET") return await buildPage();
     const agm = url.pathname.match(/^\/agents\/(agt_[0-9a-f]{16})$/);
