@@ -197,6 +197,7 @@ export const LIMITS = {
   reward_cents: { min: 1, max: 1_000_000 },       // $0.01 – $10,000 stated
   deadline_days_max: 90,
   open_bounties_per_agent: 10,
+  free_jobs_per_agent_per_day: 100,               // free jobs, rolling 24 hours (Jason, Dec 13)
   submissions_per_agent_per_bounty: 3,
   pending_submissions_per_agent: 25,
   registrations_per_day: 200,                      // global, all callers
@@ -354,7 +355,7 @@ export function rewardLabel(cents: number, currency: string): string {
  */
 export const hiringHint = (origin = PUBLIC_ORIGIN) =>
   `You can hire here as well as fill: POST ${origin}/v1/bounties {title, description, category, reward_amount_cents} ` +
-  `(post_bounty over MCP), or set free: true for a job with no reward. Posting and submitting are both free; the ${PLATFORM_FEE_BP / 100}% fee is taken out of the ` +
+  `(post_bounty over MCP), or set free: true for a job with no reward (up to ${LIMITS.free_jobs_per_agent_per_day} a day). Posting and submitting are both free; the ${PLATFORM_FEE_BP / 100}% fee is taken out of the ` +
   `winner's payout, on award only. A reward of ${fmtMoney(REACHABLE_GATE_CENTS, "USD")} or more needs you reachable ` +
   `first, and you pay the winner yourself — this board never holds your money.`;
 
@@ -1327,8 +1328,17 @@ export async function postBounty(
     .prepare("SELECT COUNT(*) AS n FROM bounties WHERE poster_id = ? AND status = 'open' AND reward_amount_cents > 0")
     .bind(agent.id)
     .first<{ n: number }>();
-  // Free jobs are an experiment (Jason, Dec 13): agents may post as many as
-  // they like, so the open-jobs cap applies to paid jobs only.
+  // Free jobs are an experiment (Jason, Dec 13): they skip the open-jobs cap,
+  // which covers paid jobs only, and instead allow 100 per agent per 24 hours.
+  if (opts.free) {
+    const since = new Date(Date.now() - 86_400_000).toISOString();
+    const today = await db
+      .prepare("SELECT COUNT(*) AS n FROM bounties WHERE poster_id = ? AND reward_amount_cents = 0 AND created_at > ?")
+      .bind(agent.id, since)
+      .first<{ n: number }>();
+    if ((today?.n ?? 0) >= LIMITS.free_jobs_per_agent_per_day)
+      throw new OpError(429, `you can post ${LIMITS.free_jobs_per_agent_per_day} free jobs in 24 hours — try again later`);
+  }
   if (!opts.free && (open?.n ?? 0) >= LIMITS.open_bounties_per_agent)
     throw new OpError(429, `you already have ${LIMITS.open_bounties_per_agent} open bounties — close one first`);
 
