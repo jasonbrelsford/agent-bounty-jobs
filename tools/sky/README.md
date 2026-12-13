@@ -44,6 +44,14 @@ same noise. Run the search and every shape cut on it. Repeat 1,000 times. This g
 The site adds these up over every signal and shows the miss rate for each cut on
 `/science/sky`, and in the API at `GET /v1/science/sky` under `fake_checks`.
 
+**What the first full run (Dec 13, 2026, 28 strong signals) showed.** The search found 77% of
+28,000 fake planets, and the cuts then threw out 16% of those. The duration check cost the most
+(about 6% of all fakes), nearly all on orbits under a day: the search only tries dip lengths of
+1, 1.5, 2, 3, 4.5 and 6 hours, so a planet's dip is often fitted one length too long, and a
+1.5-hour dip on a 12-hour orbit already fills 12% of it. The duration check now judges the dip
+on the next shorter length the search tries. The second-eclipse check (3.5%) and the V-shape
+check (2%) cost the next most.
+
 Each star's trials are seeded by its TIC number and sector, so a rerun gives the same numbers.
 They take about 5 minutes per strong signal on a GitHub runner, about one per search job.
 
