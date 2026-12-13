@@ -70,3 +70,12 @@ test("the map is empty, not broken, before its table exists", async () => {
   assert.deepEqual([s.agents_7d, s.countries.length], [0, 0]);
   assert.equal((await mapPage({ DB: db })).status, 200);
 });
+
+test("countries show their everyday names", async () => {
+  resetGeoCache();
+  const db = makeD1();
+  const a = await registerAgent(db, "map-agent-tw");
+  await recordAgentCountry(db, `Bearer ${a.api_key}`, "TW");
+  const s = await geoSummary(db);
+  assert.equal(s.countries[0].name, "Taiwan");
+});
