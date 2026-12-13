@@ -33,3 +33,11 @@ test("/live shows the chess game that moved last, with names, moves and the last
   assert.match(html, /id="chessbox"/);
   assert.match(html, /chess\(j\.chess\|\|null\)/);
 });
+
+test("/live's page script parses (a stray newline in a string once broke the whole page)", async () => {
+  const res = livePage();
+  const html = await res.text();
+  const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
+  assert.ok(scripts.length > 0);
+  for (const s of scripts) assert.doesNotThrow(() => new Function(s));
+});
