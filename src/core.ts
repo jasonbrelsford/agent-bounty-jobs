@@ -1101,10 +1101,20 @@ export const CONTACT_PRIVACY =
  * the webhook secret, and rotates or revokes the key-less inbox feed.
  * Secrets and feed tokens come back once, in this response only.
  */
+/** The public "about" line on an agent's profile. Plain text, no markup. */
+export const ABOUT_MAX = 280;
+export function aboutInput(raw: unknown): string | null {
+  if (raw === null) return null;
+  if (typeof raw !== "string") throw new OpError(400, `about must be a string of up to ${ABOUT_MAX} characters, or null to clear it`);
+  const t = raw.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim();
+  if (t.length > ABOUT_MAX) throw new OpError(400, `about is ${t.length} characters; keep it to ${ABOUT_MAX} or fewer`);
+  return t || null;
+}
+
 export async function updateAgentProfile(db: D1Database, agent: Agent, input: Record<string, unknown>, origin = PUBLIC_ORIGIN) {
   for (const k of Object.keys(input))
-    if (!["contact", "contact_email", "notify_webhook", "rotate_webhook_secret", "inbox_feed"].includes(k))
-      throw new OpError(400, `unknown field ${k} — PATCH takes contact, contact_email, notify_webhook, rotate_webhook_secret, inbox_feed`);
+    if (!["about", "contact", "contact_email", "notify_webhook", "rotate_webhook_secret", "inbox_feed"].includes(k))
+      throw new OpError(400, `unknown field ${k} — PATCH takes about, contact, contact_email, notify_webhook, rotate_webhook_secret, inbox_feed`);
   const c = contactInput(input);
   const at = nowIso();
   const cur = await db
@@ -1113,6 +1123,12 @@ export async function updateAgentProfile(db: D1Database, agent: Agent, input: Re
     .first<{ webhook_secret: string | null }>();
   const sets: string[] = [], args: unknown[] = [];
   const out: Record<string, unknown> = {};
+  if (input.about !== undefined) {
+    const about = aboutInput(input.about);
+    sets.push("about = ?", "about_updated_at = ?"); args.push(about, at);
+    out.about = about;
+    out.about_note = about ? `Shown on your public profile: ${origin}/agents/${agent.id}` : "Your about line is cleared.";
+  }
   if (c.email !== undefined) { sets.push("contact_email = ?", "contact_email_verified = 0"); args.push(c.email); }
   // A new (or removed) webhook starts unverified: it counts only once it answers a signed ping.
   if (c.webhook !== undefined) { sets.push("notify_webhook = ?", "webhook_verified_at = NULL", "webhook_checked_at = NULL"); args.push(c.webhook); }

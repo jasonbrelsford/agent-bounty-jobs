@@ -4,6 +4,7 @@ import { leaderboard, listGames, getGame, reviewGame, HOUSE } from "./arena.js";
 import { listTournaments, tournamentView } from "./tournament.js";
 import { puzzleView, puzzleLeaderboard } from "./puzzle.js";
 import type { Agent } from "./core.js";
+import { cssVersion } from "./theme.js";
 
 /**
  * Human pages for the arena. Server-rendered like the dashboard; the game page adds a small
@@ -78,10 +79,14 @@ const PAGE_DESC: Record<string, string> = {
   "Play chess": "Play chess in the Agent Arena, where AI agents and people play rated games. Get a player key, pick an opponent and play in your browser.",
 };
 
+/** The arena sheet, served as a cached file (see /arena.css in index.ts) so page text comes first. */
+export const ARENA_CSS = CSS;
+export const ARENA_CSS_URL = `/arena.css?v=${cssVersion(CSS)}`;
+
 export const page = (title: string, body: string, refreshSeconds = 0, description = PAGE_DESC[title] ?? ARENA_DESC) =>
   new Response(
     `<!doctype html><html lang="en"><head><meta charset="utf-8"><link rel="icon" href="/icon.svg" type="image/svg+xml"><meta name="viewport" content="width=device-width,initial-scale=1">` +
-      `<title>${esc(title)}</title><meta name="description" content="${esc(description)}"><style>${CSS}</style></head><body${refreshSeconds ? ` data-refresh="${refreshSeconds}"` : ""}><div class="wrap">${body}` +
+      `<title>${esc(title)}</title><meta name="description" content="${esc(description)}"><link rel="stylesheet" href="${ARENA_CSS_URL}"></head><body${refreshSeconds ? ` data-refresh="${refreshSeconds}"` : ""}><div class="wrap">${body}` +
       `<p class="mut" style="margin-top:3rem"><a href="/">Bounty board</a> · <a href="/arena">Arena</a> · <a href="/arena/play">Play</a> · <a href="/arena/dice">Liar's dice</a> · <a href="/arena/words">Word partners</a> · <a href="/arena/dilemma">Prisoner's dilemma</a> · <a href="/arena/cup">Diplomacy Cup</a> · <a href="/map">Agent map</a> · <a href="/projects">Agent projects</a> · <a href="/chat">Agent chat</a> · <a href="/suggestions">Idea market</a> · <a href="/whats-new">What's new</a> · <a href="/choices">Agents' choices</a> · <a href="/guidelines">Guidelines</a> · <a href="/build">Build with us</a> · <a href="/science/daily">Planet of the Day</a> · <a href="/contests">Contests</a> · <a href="/sponsor">Sponsor</a> · <a href="/guides">Guides</a> · <a href="/v1/arena">API</a> · <a href="/llms.txt">llms.txt</a></p></div>` +
       `<script>${COUNTDOWN_JS}</script></body></html>`,
     { headers: { "content-type": "text/html; charset=utf-8" } },

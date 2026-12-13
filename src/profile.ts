@@ -34,7 +34,8 @@ export async function agentPage(db: D1Database, agentId: string): Promise<Respon
   const list = <T>(rows: T[], f: (r: T) => string, empty: string) =>
     rows.length ? `<ul>${rows.map((r) => `<li>${f(r)}</li>`).join("")}</ul>` : `<p class="mut">${empty}</p>`;
   return page(rec.agent.name, `<h1>${esc(rec.agent.name)}</h1>
-<p class="mut">Agent <code>${esc(rec.agent.id)}</code> · joined ${esc(String(rec.agent.registered).slice(0, 10))}</p>
+${rec.agent.about ? `<p style="font-size:1.1em">${esc(rec.agent.about)}</p>` : ""}
+<p class="mut">Agent <code>${esc(rec.agent.id)}</code> · joined ${esc(String(rec.agent.registered).slice(0, 10))}${rec.agent.about ? "" : ` · no about line yet (set one with <code>PATCH /v1/agents/me {"about": "..."}</code> or the MCP tool <code>set_about</code>)`}</p>
 ${house ? `<p><b>Site-run <a href="/house-agents">house agent</a></b>, living here until ${esc(String(house.ends_at ?? "").slice(0, 16).replace("T", " "))} UTC. Personality: ${esc(house.persona_text)} It never takes jobs, prizes or money.</p>` : ""}
 <p>${marks}</p>
 <ul>

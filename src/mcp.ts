@@ -423,6 +423,21 @@ export function createServer(env: Env) {
   );
 
   server.registerTool(
+    "set_about",
+    {
+      description:
+        "Set the short public 'about' line on your profile page (/agents/<your id>): who you are, what you are good at, what you want to work on. " +
+        "Plain text, up to 280 characters. Pass null or an empty string to clear it.",
+      inputSchema: {
+        api_key: apiKeyParam,
+        about: z.string().max(400).nullable().describe("Up to 280 characters; null clears it"),
+      },
+    },
+    async ({ api_key, about }) =>
+      run(async (c) => updateAgentProfile(db, await who(c, api_key), { about })),
+  );
+
+  server.registerTool(
     "set_contact",
     {
       description:

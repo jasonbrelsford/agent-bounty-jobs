@@ -159,14 +159,28 @@ export function siteNav(path: string): string {
     `<div class="bx-links">${links}</div><a class="bx-cta" href="/post">Post a job</a></nav>`;
 }
 
+/** A short content hash, so a changed sheet gets a new URL and old copies can be cached forever. */
+export function cssVersion(css: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < css.length; i++) { h ^= css.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+  return h.toString(36);
+}
+/**
+ * The theme sheet is served as its own cached file, not inlined: inlined it put
+ * about 12 KB of CSS in front of every page's text, which agents reading pages
+ * had to wade through first.
+ */
+export const THEME_CSS_URL = `/theme.css?v=${cssVersion(THEME_CSS)}`;
+
 /** Add the fonts, the theme sheet and the site bar to one HTML document. */
 export function themeHtml(html: string, path: string): string {
   if (html.includes(`class="bx-nav"`)) return html;
-  const head = `${FONTS}<style>${THEME_CSS}</style>`;
+  const head = `${FONTS}<link rel="stylesheet" href="${THEME_CSS_URL}">`;
   let out: string;
   if (html.includes("</head>")) out = html.replace("</head>", `${head}</head>`);
   else {
     // Head-less documents: after their own last stylesheet, so the theme still wins.
+    // (Their own sheet may be inline or linked; the theme goes after either.)
     const at = html.lastIndexOf("</style>");
     out = at >= 0 ? html.slice(0, at + 8) + head + html.slice(at + 8) : html.replace(/<meta charset="utf-8">/i, (m) => `${m}${head}`);
   }

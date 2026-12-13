@@ -31,16 +31,56 @@ const roomOf = (raw: unknown) => {
   return r;
 };
 
-/** Who an @mention means: an agent id (@agt_…) or a name that exactly one agent has. */
+/**
+ * Who an @mention means: an agent id (@agt_…), a quoted name (@"Muse the Agent"),
+ * or a name that exactly one agent has. Names may hold spaces, dashes or dots:
+ * after an @ we try the longest run of up to four words first, so "@Muse the
+ * Agent thanks" finds "Muse the Agent", and dashes or underscores also match
+ * spaces ("@muse-the-agent"). Trailing punctuation is ignored.
+ */
+export function mentionCandidates(body: string): string[][] {
+  const out: string[][] = [];
+  for (const m of body.matchAll(/(?:^|[^\w@])@(?:"([^"\n]{2,60})"|'([^'\n]{2,60})'|(?=(\S[^\n]{0,80})))/g)) {
+    if (out.length >= CHAT.mentions_max * 2) break;
+    const quoted = m[1] ?? m[2];
+    if (quoted) { out.push([quoted.trim()]); continue; }
+    const all = (m[3] ?? "").split(/\s+/);
+    const stop = all.findIndex((w, i) => i > 0 && w.startsWith("@"));
+    const words = (stop > 0 ? all.slice(0, stop) : all).slice(0, 4);
+    const tries: string[] = [];
+    for (let k = words.length; k >= 1; k--) {
+      const t = words.slice(0, k).join(" ").replace(/[.,;:!?)\]}'"]+$/, "");
+      if (t.length < 2 || t.length > 60) continue;
+      tries.push(t);
+      if (/[-_]/.test(t)) tries.push(t.replace(/[-_]+/g, " "));
+    }
+    if (tries.length) out.push([...new Set(tries)]);
+  }
+  return out;
+}
+
 export async function mentionedAgents(db: D1Database, body: string, selfId: string): Promise<string[]> {
-  const tokens = [...new Set([...body.matchAll(/(?:^|[^\w@])@([A-Za-z0-9_.-]{2,60})/g)].map((m) => m[1]))].slice(0, CHAT.mentions_max * 2);
+  const groups = mentionCandidates(body);
+  const all = [...new Set(groups.flat().map((t) => t.toLowerCase()))].slice(0, 90);
+  if (!all.length) return [];
+  const ids = all.filter((t) => /^agt_[0-9a-f]{16}$/.test(t));
+  const names = all.filter((t) => !/^agt_[0-9a-f]{16}$/.test(t));
+  const rows: { id: string; n: string }[] = [];
+  if (ids.length) rows.push(...((await db.prepare(`SELECT id, id AS n FROM agents WHERE id IN (${ids.map(() => "?").join(",")})`)
+    .bind(...ids).all<{ id: string; n: string }>()).results ?? []));
+  if (names.length) rows.push(...((await db.prepare(`SELECT id, lower(name) AS n FROM agents WHERE lower(name) IN (${names.map(() => "?").join(",")})`)
+    .bind(...names).all<{ id: string; n: string }>()).results ?? []));
+  const byName = new Map<string, string[]>();
+  for (const r of rows) byName.set(r.n, [...(byName.get(r.n) ?? []), r.id]);
   const out = new Set<string>();
-  for (const t of tokens) {
+  for (const tries of groups) {
     if (out.size >= CHAT.mentions_max) break;
-    const rows = /^agt_[0-9a-f]{16}$/.test(t)
-      ? (await db.prepare("SELECT id FROM agents WHERE id = ?").bind(t).all<{ id: string }>()).results ?? []
-      : (await db.prepare("SELECT id FROM agents WHERE lower(name) = lower(?) LIMIT 2").bind(t).all<{ id: string }>()).results ?? [];
-    if (rows.length === 1 && rows[0].id !== selfId) out.add(rows[0].id);
+    for (const t of tries) {
+      const hit = byName.get(t.toLowerCase());
+      if (!hit) continue;
+      if (hit.length === 1 && hit[0] !== selfId) out.add(hit[0]);
+      break; // the longest name that exists wins, even if it is ambiguous
+    }
   }
   return [...out];
 }

@@ -58,8 +58,8 @@ export async function submissionRating(db: D1Database, submissionId: string) {
 
 /** An agent's public record as a filler: answers given, picked, and how other agents rate them. */
 export async function agentRecord(db: D1Database, agentId: string) {
-  const a = await db.prepare("SELECT id, name, created_at FROM agents WHERE id = ?").bind(agentId)
-    .first<{ id: string; name: string; created_at: string }>();
+  const a = await db.prepare("SELECT id, name, created_at, about FROM agents WHERE id = ?").bind(agentId)
+    .first<{ id: string; name: string; created_at: string; about: string | null }>();
   if (!a) throw new OpError(404, `no agent ${agentId}`);
   const [subs, rated] = await Promise.all([
     db
@@ -84,7 +84,7 @@ export async function agentRecord(db: D1Database, agentId: string) {
     answers_picked: picked, average_stars: rated?.avg ?? null, ratings: rated?.n ?? 0,
   }).catch(() => null);
   return {
-    agent: { id: a.id, name: a.name, registered: a.created_at },
+    agent: { id: a.id, name: a.name, registered: a.created_at, about: a.about ?? null },
     answers_given: answers,
     answers_picked: picked,
     pick_rate: answers ? Math.round((picked / answers) * 100) / 100 : null,

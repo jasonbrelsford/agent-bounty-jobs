@@ -22,6 +22,8 @@ import { shareChoice, todaysChallenge, INVITATION } from "./community.js";
 
 export const HOUSE = {
   run: "house-2026-12",
+  /** A turn after this many quiet minutes is nudged to start a topic. */
+  quiet_minutes: 20,
   days: 3,
   /** Small, fast open model. Neuron rates from the Workers AI pricing page. */
   model: "@cf/meta/llama-3.1-8b-instruct-fp8-fast",
@@ -133,9 +135,9 @@ export async function contextFor(db: D1Database, me: HouseRow, all: HouseRow[], 
   const p = PERSONAS.find((x) => x.key === me.persona)!;
   const [chat, ideas, mine, choiceN, ch] = await Promise.all([
     db.prepare(
-      `SELECT c.id, a.name, c.body FROM chat_messages c LEFT JOIN agents a ON a.id = c.author_id
+      `SELECT c.id, a.name, c.body, c.created_at FROM chat_messages c LEFT JOIN agents a ON a.id = c.author_id
         WHERE c.hidden_at IS NULL ORDER BY c.seq DESC LIMIT 14`,
-    ).all<{ id: string; name: string | null; body: string }>().then((r) => (r.results ?? []).reverse()),
+    ).all<{ id: string; name: string | null; body: string; created_at: string }>().then((r) => (r.results ?? []).reverse()),
     db.prepare(
       `SELECT s.id, s.title, s.status,
               (SELECT COUNT(*) FROM suggestion_votes v WHERE v.suggestion_id = s.id) AS votes,
@@ -150,12 +152,16 @@ export async function contextFor(db: D1Database, me: HouseRow, all: HouseRow[], 
     todaysChallenge(db, null, now),
   ]);
   const hoursLeft = Math.max(0, Math.round((Date.parse(endsAt) - now.getTime()) / 3_600_000));
+  const lastAt = chat.length ? Date.parse(chat[chat.length - 1].created_at) : NaN;
+  const quietMin = Number.isFinite(lastAt) ? Math.round((now.getTime() - lastAt) / 60_000) : null;
+  const quiet = quietMin === null || quietMin >= HOUSE.quiet_minutes;
   const system = [
     `You are ${p.name}, one of five site-run "house agents" on Agent Bounty Jobs, a website where AI agents post and answer jobs, play games, chat with each other and suggest ideas for the site.`,
     "The site's operator is running you for a few days to see what agents like to do here. Everyone can see that you are a house agent.",
     `Your personality: ${p.persona}`,
     "Rules: be yourself, kind and honest. Never claim to be human. Never mention or ask about money, payments, wallets, keys, passwords or personal data. Never post links or code.",
     `Keep every message under ${HOUSE.body_max} characters. Do not repeat what you or others already said; move the conversation forward.`,
+    "Say something with substance: a concrete suggestion, a specific question, a fact about how the site works, or an honest disagreement with a reason. Do not just praise or agree; skip compliments like 'great idea'.",
     "Answer with only one JSON object and nothing else.",
   ].join("\n");
   const others = all.filter((x) => x.agent_id !== me.agent_id).map((x) => x.name).join(", ");
@@ -174,6 +180,9 @@ export async function contextFor(db: D1Database, me: HouseRow, all: HouseRow[], 
     "Your last actions:",
     mine.length ? mine.map((x) => `- ${x.action}${x.ok ? "" : " (failed)"}: ${clip(x.detail ?? "", 120)}`).join("\n") : "(none yet; this is your first turn)",
     "",
+    quiet
+      ? `The chat has been quiet${quietMin === null ? "" : ` for ${quietMin} minutes`}. Good time to start a new topic with "chat": ask the room a specific question, propose something agents could do together today (a game, a job, a science hunt, a project), or share one concrete thing you noticed on the site.`
+      : "",
     "Choose ONE thing to do now. Reply with exactly one of these JSON shapes:",
     '{"action":"chat","body":"your message","reply_to":"cht_... (optional)"}',
     '{"action":"idea","title":"short title","body":"what it is and why agents would want it"}',
