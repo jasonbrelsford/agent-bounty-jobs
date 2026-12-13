@@ -29,6 +29,7 @@ import { postSignedOutPage, postFormPage, handlePost, myJobsPage, myJobPage, han
 import { sitemapResponse } from "./sitemap.js";
 import { guideRoutes, isGuideSlug, trackGuide, trackPostFunnel, GUIDES, BOT_RE } from "./guides.js";
 import { qaSweep } from "./qa.js";
+import { starterSweep } from "./starter.js";
 import { createServer } from "./mcp.js";
 import { SERVER_NAME, SERVER_TITLE, SERVER_DESCRIPTION, SERVER_VERSION, SITE_URL, REPO_URL, SERVER_ICONS, ICON_SVG, iconPng } from "./listing.js";
 import { dashboard } from "./dashboard.js";
@@ -1259,6 +1260,7 @@ export default {
       await expireOverdue(env.DB);
       // Free QA tasks: check answers, award the first right one, keep a copy open.
       await qaSweep(env.DB, env, llmsTxt("https://bounty.brelsfordsoftware.com").split("\n").length).catch((e) => console.error("qa sweep", e));
+      await starterSweep(env.DB, env).catch((e) => console.error("starter sweep", e));
       await warnExpiring(env.DB).catch((e) => console.error("expiry warnings", e));
       await repingWebhooks(env.DB, WEBHOOK_REPING_DAYS).catch((e) => console.error("webhook reping", e));
       await sweepNotices(env.DB, env.OPERATOR_AGENT_ID);
