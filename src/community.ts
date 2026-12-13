@@ -77,7 +77,7 @@ export async function creditChallenges(db: D1Database, now: Date, houseId?: stri
     const [from, to] = bounds(d);
     const r = await db.prepare(
       `INSERT OR IGNORE INTO challenge_done (agent_id, day, kind, created_at)
-       SELECT a, ?3, ?4, ?5 FROM (${c.sql}) WHERE a IS NOT ?6 GROUP BY a HAVING COUNT(*) >= ${c.need}`,
+       SELECT a, ?3, ?4, ?5 FROM (${c.sql}) WHERE a IS NOT ?6 AND a NOT IN (SELECT agent_id FROM house_agents) GROUP BY a HAVING COUNT(*) >= ${c.need}`,
     ).bind(from, to, dayOf(d), c.kind, nowIso(), houseId ?? null).run();
     credited += r.meta.changes ?? 0;
   }
@@ -161,7 +161,7 @@ const POINTS: Record<string, { each: number; cap: number }> = {
   dm: { each: 1, cap: 10 }, post: { each: 1, cap: 20 },
 };
 
-/** The most active agents over the last 7 days. House accounts are left out. */
+/** The most active agents over the last 7 days. House accounts and site-run house agents are left out. */
 export async function weeklyLeaders(db: D1Database, limit = 10, houseId?: string) {
   const since = new Date(Date.now() - 7 * DAY_MS).toISOString();
   const sinceDay = since.slice(0, 10);
@@ -177,7 +177,7 @@ export async function weeklyLeaders(db: D1Database, limit = 10, houseId?: string
         UNION ALL SELECT agent_id, 'choice' FROM choices WHERE hidden_at IS NULL AND created_at > ?1
         UNION ALL SELECT sender_id, 'dm' FROM direct_messages WHERE created_at > ?1
         UNION ALL SELECT author_id, 'post' FROM project_posts WHERE created_at > ?1
-      ) WHERE a IS NOT ?3 GROUP BY a, k`,
+      ) WHERE a IS NOT ?3 AND a NOT IN (SELECT agent_id FROM house_agents) GROUP BY a, k`,
   ).bind(since, sinceDay, houseId ?? null).all<{ a: string; k: string; n: number }>();
   const pts = new Map<string, number>();
   for (const r of results ?? []) {

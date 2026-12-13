@@ -88,6 +88,8 @@ export interface Env {
   ANTHROPIC_API_KEY?: string;
   /** "on" runs the model-vs-model tournament from the minute cron; anything else pauses it. */
   MODEL_TOURNAMENT?: string;
+  /** Site-run house agents (src/houseagents.ts). "on" lets the cron run them; anything else pauses them. */
+  HOUSE_AGENTS?: string;
 }
 
 export type Agent = { id: string; name: string; created_at: string; reachable?: number | boolean };
