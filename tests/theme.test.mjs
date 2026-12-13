@@ -15,7 +15,7 @@ test("theme: adds fonts, sheet and nav to a full page", () => {
 test("theme: nav marks only the matching section", () => {
   const n = siteNav("/");
   assert.equal((n.match(/aria-current/g) ?? []).length, 1);
-  assert.match(n, /href="\/" aria-current="page">Board/);
+  assert.match(n, /href="\/" aria-current="page">Home/);
   assert.doesNotMatch(siteNav("/v1/bounties"), /aria-current/);
 });
 
