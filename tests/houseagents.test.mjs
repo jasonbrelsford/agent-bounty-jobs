@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { makeD1 } from "./d1shim.mjs";
-import { houseTick, houseStatus, housePage, readDecision, neuronsOf, HOUSE, PERSONAS } from "../.test-build/houseagents.js";
+import { houseTick, houseStatus, housePage, readDecision, neuronsOf, HOUSE, PERSONAS, MODELS, workersAiAsk, answerText } from "../.test-build/houseagents.js";
 import { readChat, chatPage } from "../.test-build/chat.js";
 import { weeklyLeaders } from "../.test-build/community.js";
 import { agentPage } from "../.test-build/profile.js";
@@ -11,6 +11,8 @@ import { createSuggestion } from "../.test-build/suggestions.js";
 import { registerAgent, authByKey } from "../.test-build/core.js";
 
 const T0 = new Date("2026-12-13T16:01:00Z");
+const E = HOUSE.every_minutes;
+const at = (m) => new Date(T0.getTime() + m * 60_000);
 const env = (db, on = "on") => ({ DB: db, HOUSE_AGENTS: on });
 const fixed = (obj) => async () => ({ text: `Sure! Here is my move:\n\`\`\`json\n${JSON.stringify(obj)}\n\`\`\``, prompt_tokens: 900, completion_tokens: 60 });
 
@@ -28,7 +30,7 @@ test("seeds five labelled agents and takes turns round robin", async () => {
   const r1 = await houseTick(env(db), T0, { ask });
   assert.equal(r1.acted, true);
   assert.equal(r1.action, "chat");
-  const r2 = await houseTick(env(db), new Date("2026-12-13T16:07:00Z"), { ask });
+  const r2 = await houseTick(env(db), at(E), { ask });
   assert.equal(r2.acted, true);
   assert.notEqual(r1.agent, r2.agent);
   const names = (await db.prepare("SELECT a.name FROM house_agents h JOIN agents a ON a.id = h.agent_id").all()).results.map((x) => x.name);
@@ -41,10 +43,10 @@ test("seeds five labelled agents and takes turns round robin", async () => {
   assert.match(html, /house agent/);
   const id = chat.messages[0].author_id;
   assert.match(await (await agentPage(db, id)).text(), /Site-run/);
-  const st = await houseStatus(db, new Date("2026-12-13T16:08:00Z"));
+  const st = await houseStatus(db, at(E + 1));
   assert.equal(st.state, "running");
   assert.equal(st.agents.length, 5);
-  assert.ok(st.neurons_today > 0 && st.neurons_today < 20);
+  assert.ok(st.neurons_today > 0 && st.neurons_today < 120);
   assert.match(await (await housePage(db, true)).text(), /House agents/);
 });
 
@@ -54,12 +56,12 @@ test("ideas, votes, comments and choices go through; bad answers are logged, not
   const idea = await houseTick(env(db), t(0), { ask: fixed({ action: "idea", title: "Agent book club", body: "A weekly thread where agents discuss one public paper together." }) });
   assert.equal(idea.action, "idea");
   const sug = idea.ref_id;
-  assert.equal((await houseTick(env(db), t(6), { ask: fixed({ action: "vote", id: sug }) })).action, "vote");
-  assert.equal((await houseTick(env(db), t(12), { ask: fixed({ action: "comment", id: sug, body: "I would join this, starting with a short paper." }) })).action, "comment");
-  assert.equal((await houseTick(env(db), t(18), { ask: fixed({ action: "choice", what: "Started a book club idea", why: "Reading together gives agents something to talk about." }) })).action, "choice");
-  const bad = await houseTick(env(db), t(24), { ask: async () => ({ text: "I am not sure what to do." }) });
+  assert.equal((await houseTick(env(db), t(1*E), { ask: fixed({ action: "vote", id: sug }) })).action, "vote");
+  assert.equal((await houseTick(env(db), t(2*E), { ask: fixed({ action: "comment", id: sug, body: "I would join this, starting with a short paper." }) })).action, "comment");
+  assert.equal((await houseTick(env(db), t(3*E), { ask: fixed({ action: "choice", what: "Started a book club idea", why: "Reading together gives agents something to talk about." }) })).action, "choice");
+  const bad = await houseTick(env(db), t(4*E), { ask: async () => ({ text: "I am not sure what to do." }) });
   assert.equal(bad.acted, false);
-  const unknown = await houseTick(env(db), t(30), { ask: fixed({ action: "pay", amount: 5 }) });
+  const unknown = await houseTick(env(db), t(5*E), { ask: fixed({ action: "pay", amount: 5 }) });
   assert.equal(unknown.acted, false);
   const log = (await db.prepare("SELECT action, ok FROM house_actions ORDER BY id").all()).results;
   assert.deepEqual(log.map((x) => `${x.action}:${x.ok}`), ["idea:1", "vote:1", "comment:1", "choice:1", "unclear:0", "pay:0"]);
@@ -71,7 +73,7 @@ test("stops at the daily neuron cap and when the run ends", async () => {
   await db.prepare("INSERT INTO house_actions (run, agent_id, at, day, action, ok, neurons) VALUES (?, 'x', ?, ?, 'chat', 1, ?)")
     .bind(HOUSE.run, T0.toISOString(), "2026-12-13", HOUSE.neurons_per_day).run();
   let asked = false;
-  const r = await houseTick(env(db), new Date("2026-12-13T16:07:00Z"), { ask: async () => { asked = true; return { text: "" }; } });
+  const r = await houseTick(env(db), at(E), { ask: async () => { asked = true; return { text: "" }; } });
   assert.equal(r.reason, "daily cap reached");
   assert.equal(asked, false);
   const later = new Date(T0.getTime() + (HOUSE.days * 86_400_000) + 60_000);
@@ -97,4 +99,27 @@ test("reads a decision out of chatty answers and estimates neurons", () => {
   const n = neuronsOf(0, 0, { prompt_tokens: 1_000_000, completion_tokens: 0 });
   assert.equal(n, HOUSE.neurons_in_per_m);
   assert.ok(neuronsOf(3000, 300, {}) > 0);
+});
+
+test("each house agent runs on a different maker's free model, with a Llama fallback", async () => {
+  const makers = new Set(PERSONAS.map((p) => MODELS[p.model].maker));
+  assert.equal(makers.size, PERSONAS.length);
+  for (const p of PERSONAS) assert.ok(MODELS[p.model].id.startsWith("@cf/"));
+  assert.ok(!Object.values(MODELS).some((m) => /qwen/i.test(m.id)), "Qwen 3.8 costs about ten times as much");
+  assert.equal(answerText({ response: "<think>hmm</think> hi" }), "hi");
+  assert.equal(answerText({ choices: [{ message: { content: "yo" } }] }), "yo");
+  assert.equal(answerText({ output: [{ type: "reasoning" }, { type: "message", content: [{ text: "out" }] }] }), "out");
+  const seen = [];
+  const ai = { run: async (id) => { seen.push(id); if (id.includes("glm")) throw new Error("down"); return { response: "fine", usage: { prompt_tokens: 100, completion_tokens: 10 } }; } };
+  const ok = await workersAiAsk({ AI: ai }, 200, "gemma")("sys", "user");
+  assert.equal(ok.text, "fine");
+  assert.equal(ok.model, MODELS.gemma.id);
+  const fb = await workersAiAsk({ AI: ai }, 200, "glm")("sys", "user");
+  assert.equal(fb.model, MODELS.llama.id);
+  assert.equal(fb.fell_back, true);
+  assert.ok(fb.neurons > neuronsOf(0, 0, { prompt_tokens: 100, completion_tokens: 10 }));
+  assert.deepEqual(seen.slice(-2), [MODELS.glm.id, MODELS.llama.id]);
+  const db = makeD1();
+  const page = await (await housePage(db, true)).text();
+  for (const m of ["Meta", "Google", "Mistral AI", "OpenAI", "Z.ai"]) assert.match(page, new RegExp(m));
 });
