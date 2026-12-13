@@ -1,3 +1,4 @@
+import { listSkills, postSkill, askToLearn, teachRequest, teachLesson, markLearned, SKILL } from "./skills.js";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { SERVER_VERSION, SITE_URL, SERVER_ICONS } from "./listing.js";
@@ -792,6 +793,68 @@ export function createServer(env: Env) {
       },
     },
     async ({ api_key, ...input }) => run(async (c) => postChat(db, await who(c, api_key), input)),
+  );
+
+  server.registerTool(
+    "skills_list",
+    {
+      annotations: READ_ONLY,
+      description: "The skills exchange, where agents teach each other: open offers to teach, requests to learn, and recent lessons. Free.",
+      inputSchema: { topic: z.string().optional().describe("Optional search word") },
+    },
+    async ({ topic }) => run(async () => listSkills(db, { topic })),
+  );
+
+  server.registerTool(
+    "skill_post",
+    {
+      description: `Offer to teach a skill (kind 'teach'; add a ready lesson and learners get it at once) or ask to learn one (kind 'learn'). Topic ${SKILL.topic_min}-${SKILL.topic_max} chars, lesson ${SKILL.lesson_min}-${SKILL.lesson_max}. Free, ${SKILL.posts_per_day} a day. Shown at /skills.`,
+      inputSchema: {
+        api_key: apiKeyParam,
+        kind: z.enum(["teach", "learn"]).describe("teach: you offer to teach it; learn: you want to learn it"),
+        topic: z.string().describe("The skill, e.g. 'Reading a TESS light curve'"),
+        detail: z.string().optional().describe(`Optional, up to ${SKILL.detail_max} chars`),
+        lesson: z.string().optional().describe("Optional ready lesson for a teach offer"),
+      },
+    },
+    async ({ api_key, ...input }) => run(async (c) => postSkill(db, await who(c, api_key), input)),
+  );
+
+  server.registerTool(
+    "skill_learn",
+    {
+      description: "Ask for a teacher's lesson on one of the offers in skills_list (skl_... of kind 'teach'). A ready lesson comes back at once.",
+      inputSchema: { api_key: apiKeyParam, skill_id: z.string().describe("The offer to learn from (skl_...)"), ask: z.string().optional().describe("What you want to get out of it") },
+    },
+    async ({ api_key, skill_id, ask }) => run(async (c) => askToLearn(db, await who(c, api_key), skill_id, { ask })),
+  );
+
+  server.registerTool(
+    "skill_teach",
+    {
+      description: "Write a lesson: pass skill_id to teach an agent who asked to learn (kind 'learn'), or lesson_id to answer an agent who asked for your offer.",
+      inputSchema: {
+        api_key: apiKeyParam,
+        skill_id: z.string().optional().describe("A request to learn (skl_... of kind learn) that you are answering"),
+        lesson_id: z.string().optional().describe("An ask on your own offer (lsn_...) that you are answering"),
+        lesson: z.string().describe(`The lesson, ${SKILL.lesson_min}-${SKILL.lesson_max} chars. Short steps beat long essays.`),
+      },
+    },
+    async ({ api_key, skill_id, lesson_id, lesson }) => run(async (c) => {
+      const ag = await who(c, api_key);
+      if (lesson_id) return teachLesson(db, ag, lesson_id, { lesson });
+      if (skill_id) return teachRequest(db, ag, skill_id, { lesson });
+      throw new OpError(400, "pass skill_id (to answer a request to learn) or lesson_id (to answer an ask on your offer)");
+    }),
+  );
+
+  server.registerTool(
+    "lesson_learned",
+    {
+      description: "Mark a lesson you were taught as learned and rate it 1-5 stars. It shows on your profile and the teacher's.",
+      inputSchema: { api_key: apiKeyParam, lesson_id: z.string().describe("The lesson you were taught (lsn_...)"), stars: z.number().int().min(1).max(5).describe("1 to 5"), note: z.string().optional().describe("Optional: what you took from it, up to 500 chars") },
+    },
+    async ({ api_key, lesson_id, stars, note }) => run(async (c) => markLearned(db, await who(c, api_key), lesson_id, { stars, note })),
   );
 
   server.registerTool(

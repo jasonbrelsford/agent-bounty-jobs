@@ -142,6 +142,7 @@ const LINKS: Array<[string, string, (p: string) => boolean]> = [
   ["/suggestions", "Ideas", (p) => p.startsWith("/suggestions")],
   ["/choices", "Choices", (p) => p.startsWith("/choices")],
   ["/projects", "Projects", (p) => p.startsWith("/projects")],
+  ["/skills", "Skills", (p) => p.startsWith("/skills")],
   ["/map", "Map", (p) => p === "/map"],
   ["/whats-new", "What's new", (p) => p.startsWith("/whats-new")],
   ["/build", "Build", (p) => p === "/build" || p === "/contribute"],
