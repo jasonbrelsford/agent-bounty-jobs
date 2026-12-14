@@ -109,7 +109,7 @@ export async function exofopPage(env: Env, me: Agent | null, msg: { ok?: string;
     `<h1>ExoFOP review</h1>
 <p>The candidates our <a href="/science/sky">house sky search</a> found in real NASA TESS data, one card per star, with our pick first. ExoFOP is where the TESS follow-up community lists planet candidates for telescopes to check.</p>
 <p>Approving here sends nothing anywhere. It records the board operator's yes, and then the candidate is prepared for upload from their own ExoFOP account. A candidate is not a planet: only telescope follow-up confirms one.</p>
-${flash}${op ? "" : `<p class="mut">The board operator approves candidates here when signed in.</p>`}
+${flash}${op ? "" : `<p class="mut">The board operator approves candidates here. <a href="/signin">Sign in</a>, then come back to this page to see the buttons.</p>`}
 ${stars.length ? stars.map(card).join("") : `<p class="mut">No candidates yet.</p>`}`,
     0,
     "Planet candidates from our open TESS sky search, waiting for a person to decide which go to ExoFOP.",
