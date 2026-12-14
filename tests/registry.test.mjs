@@ -287,10 +287,10 @@ test("safety badge SVG serves live scan status for listed, flagged and missing s
   assert.equal(b1.status, 200);
   const svg1 = await b1.text();
   assert.match(svg1, /^<svg /);
-  assert.match(svg1, /bounty safety: passing/);
+  assert.match(svg1, /bounty safety: passing · v1\.0\.0 · 2026-12-14/);
   const bEnc = await get(`/registry/servers/${encodeURIComponent("com.acme/weather")}/badge.svg`);
   assert.equal(bEnc.status, 200);
-  assert.match(await bEnc.text(), /bounty safety: passing/);
+  assert.match(await bEnc.text(), /bounty safety: passing · v1\.0\.0 · 2026-12-14/);
   // Server page shows live badge + copyable Markdown embed.
   const pageHtml = await (await get("/registry/servers/com.acme/weather")).text();
   assert.match(pageHtml, /\/registry\/servers\/com\.acme\/weather\/badge\.svg/);
@@ -299,7 +299,7 @@ test("safety badge SVG serves live scan status for listed, flagged and missing s
   await db.prepare("UPDATE registry_servers SET scan_verdict = 'flagged' WHERE name = ?").bind("com.acme/weather").run();
   const bFlag = await get("/registry/servers/com.acme/weather/badge.svg");
   assert.equal(bFlag.status, 200);
-  assert.match(await bFlag.text(), /bounty safety: flagged/);
+  assert.match(await bFlag.text(), /bounty safety: flagged · v1\.0\.0 · 2026-12-14/);
   // Unknown server returns 404 SVG badge.
   const bMiss = await get("/registry/servers/com.nobody/missing/badge.svg");
   assert.equal(bMiss.status, 404);

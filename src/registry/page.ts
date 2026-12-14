@@ -151,17 +151,27 @@ export async function registryBadgeSvg(db: D1Database, name: string): Promise<Re
     "x-content-type-options": "nosniff",
   };
   let verdict = "not_scanned";
+  let ver = "";
+  let scanned = "";
   try {
     const v = await serverVersions(db, name);
     const latest = v.servers.find((e) => e._meta[OFFICIAL]?.isLatest) ?? v.servers[v.servers.length - 1];
-    verdict = String(latest._meta[CHECKS]?.safety?.verdict ?? "not_scanned");
+    const safety = latest._meta[CHECKS]?.safety;
+    verdict = String(safety?.verdict ?? "not_scanned");
+    ver = typeof latest.server?.version === "string" ? latest.server.version.slice(0, 24) : "";
+    scanned = typeof safety?.scannedAt === "string" ? safety.scannedAt.slice(0, 10) : "";
   } catch (e) {
     if (e instanceof RegistryError) {
       const hidden = await db
-        .prepare("SELECT scan_verdict FROM registry_servers WHERE name = ? AND is_latest = 1 AND scan_verdict = 'flagged' AND status != 'deleted'")
+        .prepare("SELECT version, scan_json FROM registry_servers WHERE name = ? AND is_latest = 1 AND scan_verdict = 'flagged' AND status != 'deleted'")
         .bind(name)
-        .first<{ scan_verdict: string }>();
-      if (hidden) return new Response(badgeSvg("bounty safety", "flagged", "#b3261e"), { status: 200, headers });
+        .first<{ version: string; scan_json: string }>();
+      if (hidden) {
+        let fDate = "";
+        try { fDate = String(JSON.parse(hidden.scan_json)?.scannedAt ?? "").slice(0, 10); } catch {}
+        const fText = ["flagged", hidden.version ? `v${hidden.version.slice(0, 24)}` : "", fDate].filter(Boolean).join(" · ");
+        return new Response(badgeSvg("bounty safety", fText, "#b3261e"), { status: 200, headers });
+      }
       return new Response(badgeSvg("bounty safety", "not listed", "#555555"), { status: 404, headers });
     }
     throw e;
@@ -173,7 +183,8 @@ export async function registryBadgeSvg(db: D1Database, name: string): Promise<Re
     partial: ["partial", "#9a5a00"],
   };
   const [val, color] = map[verdict] ?? ["pending", "#555555"];
-  return new Response(badgeSvg("bounty safety", val, color), { status: 200, headers });
+  const text = [val, ver ? `v${ver}` : "", scanned].filter(Boolean).join(" · ");
+  return new Response(badgeSvg("bounty safety", text, color), { status: 200, headers });
 }
 
 export async function registryServerPage(db: D1Database, name: string, origin = "https://bounty.brelsfordsoftware.com"): Promise<Response> {
