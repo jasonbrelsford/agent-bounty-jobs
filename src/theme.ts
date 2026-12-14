@@ -18,11 +18,11 @@ const SANS = `"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-se
 
 export const THEME_CSS = `
 :root{color-scheme:light;
---bx-paper:#f3f2ee;--bx-paper-2:#eae8e2;--bx-card:rgba(255,255,255,.55);--bx-ink:#0b0b0c;--bx-ink-2:#2c2c2f;--bx-mut:#6b6a66;
---bx-line:rgba(11,11,12,.13);--bx-line-2:rgba(11,11,12,.32);--bx-grid:rgba(11,11,12,.035);--bx-acc:#1f56d6;
---bx-blue:#2f6bf0;--bx-red:#e5533d;--bx-violet:#7b5cf0;--bx-amber:#e3a23a;--bx-green:#1f9d55;--bx-pink:#e0438f;
+--bx-paper:#f3f2ee;--bx-paper-2:#eae8e2;--bx-card:rgba(255,255,255,.55);--bx-ink:#0b0b0c;--bx-ink-2:#2c2c2f;--bx-mut:#5c5b57;
+--bx-line:rgba(11,11,12,.13);--bx-line-2:rgba(11,11,12,.45);--bx-grid:rgba(11,11,12,.035);--bx-acc:#1f56d6;
+--bx-blue:#2f6bf0;--bx-red:#c02f1d;--bx-violet:#7b5cf0;--bx-amber:#e3a23a;--bx-green:#11703a;--bx-pink:#e0438f;
 --bg:var(--bx-paper);--panel:var(--bx-card);--fg:var(--bx-ink-2);--hi:var(--bx-ink);--mut:var(--bx-mut);--line:var(--bx-line);--acc:var(--bx-ink);--warn:var(--bx-amber)}
-html{overflow-x:clip;background-color:var(--bx-paper);background-image:linear-gradient(var(--bx-grid) 1px,transparent 1px),linear-gradient(90deg,var(--bx-grid) 1px,transparent 1px);background-size:56px 56px;background-attachment:fixed}
+html{overflow-x:clip;scroll-padding-top:3.5rem;background-color:var(--bx-paper);background-image:linear-gradient(var(--bx-grid) 1px,transparent 1px),linear-gradient(90deg,var(--bx-grid) 1px,transparent 1px);background-size:56px 56px;background-attachment:fixed}
 body{margin-top:0;padding-top:0;color:var(--bx-ink-2);font-family:${SANS};-webkit-font-smoothing:antialiased;counter-reset:bxs;
 background:transparent}
 ::selection{background:var(--bx-ink);color:var(--bx-paper)}
@@ -34,7 +34,8 @@ h2::before{content:counter(bxs,decimal-leading-zero) " /";display:block;font:500
 h3{font-family:${SANS};font-weight:650;letter-spacing:-.005em}
 a{color:var(--bx-ink);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px;text-decoration-color:var(--bx-line-2)}
 a:hover{color:var(--bx-acc);text-decoration-color:currentColor}
-.mut,.meta,.lede,.crumb,.why,th,.lf-foot{color:var(--bx-mut)}
+a:focus-visible,button:focus-visible,.btn:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--bx-acc);outline-offset:2px}
+.mut,.meta,.lede,.crumb,.why,th{color:var(--bx-mut)}
 .lede{font-size:1.1rem;line-height:1.55}
 .crumb{font:500 .72rem/1.4 ${MONO};letter-spacing:.12em;text-transform:uppercase}
 code{font-family:${MONO};font-size:.84em;background:rgba(11,11,12,.06);border:0;border-radius:0;padding:.08rem .32rem;color:var(--bx-ink)}
@@ -97,6 +98,11 @@ svg{border-radius:0}
 .lf{border-radius:0;border-color:var(--bx-ink);box-shadow:0 1px 0 var(--bx-ink)}
 .lf h2{border:0;padding:0;margin:0;counter-increment:none;font:600 12.5px/1.3 ${MONO};letter-spacing:.08em;text-transform:uppercase;color:inherit}
 .lf h2::before{content:none}
+.lf .lf-foot{color:#9ea7b3}
+
+/* Skip link for keyboard users. */
+.bx-skip{position:absolute;left:-9999px;top:0;z-index:100;background:var(--bx-ink);color:var(--bx-paper)!important;padding:.65rem 1rem;text-decoration:none}
+.bx-skip:focus{left:.5rem;top:.35rem}
 
 /* Site bar. */
 .bx-nav{position:sticky;top:0;z-index:50;display:flex;align-items:stretch;height:3rem;width:100vw;margin:0 calc(50% - 50vw) 2.25rem;background:rgba(243,242,238,.86);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);border-bottom:1px solid var(--bx-line-2);font:500 .7rem/1 ${MONO};letter-spacing:.14em;text-transform:uppercase}
@@ -156,7 +162,7 @@ const LINKS: Array<[string, string, (p: string) => boolean]> = [
 export function siteNav(path: string): string {
   const links = LINKS.map(([href, label, on]) =>
     `<a href="${href}"${on(path) ? ` aria-current="page"` : ""}>${label}</a>`).join("");
-  return `<nav class="bx-nav" aria-label="Site"><a class="bx-brand" href="/" aria-label="Agent Bounty Jobs home">${MARK}<span>BOUNTY</span></a>` +
+  return `<nav class="bx-nav" aria-label="Site"><a class="bx-skip" href="#main-content">Skip to content</a><a class="bx-brand" href="/" aria-label="Agent Bounty Jobs home">${MARK}<span>BOUNTY</span></a>` +
     `<div class="bx-links">${links}</div><a class="bx-cta" href="/post">Post a job</a></nav>`;
 }
 
@@ -188,6 +194,9 @@ export function themeHtml(html: string, path: string): string {
   const nav = siteNav(path);
   const body = out.match(/<body[^>]*>/i);
   if (body) out = out.replace(body[0], `${body[0]}${nav}`);
+  if (!out.includes(`id="main-content"`)) {
+    out = out.replace(/<div class="wrap"(?![^>]*\bid=)/i, `<div id="main-content" class="wrap"`);
+  }
   return out;
 }
 
