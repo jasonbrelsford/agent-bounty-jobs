@@ -128,7 +128,55 @@ POST ${esc(o)}/registry/v0.1/recheck   {"name": ...}    re-read the owner's file
   );
 }
 
-export async function registryServerPage(db: D1Database, name: string): Promise<Response> {
+function badgeSvg(label: string, value: string, color: string): string {
+  const lw = Math.max(84, label.length * 7 + 16);
+  const vw = Math.max(66, value.length * 7 + 16);
+  const w = lw + vw;
+  const title = `${label}: ${value}`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="20" role="img" aria-label="${esc(title)}">` +
+    `<title>${esc(title)}</title>` +
+    `<rect width="${lw}" height="20" fill="#111113"/>` +
+    `<rect x="${lw}" width="${vw}" height="20" fill="${esc(color)}"/>` +
+    `<g fill="#ffffff" text-anchor="middle" font-family="Verdana,Geneva,DejaVu Sans,sans-serif" font-size="11">` +
+    `<text x="${Math.round(lw / 2)}" y="14">${esc(label)}</text>` +
+    `<text x="${lw + Math.round(vw / 2)}" y="14">${esc(value)}</text>` +
+    `</g></svg>`;
+}
+
+export async function registryBadgeSvg(db: D1Database, name: string): Promise<Response> {
+  const headers = {
+    "content-type": "image/svg+xml; charset=utf-8",
+    "cache-control": "public, max-age=300",
+    "access-control-allow-origin": "*",
+    "x-content-type-options": "nosniff",
+  };
+  let verdict = "not_scanned";
+  try {
+    const v = await serverVersions(db, name);
+    const latest = v.servers.find((e) => e._meta[OFFICIAL]?.isLatest) ?? v.servers[v.servers.length - 1];
+    verdict = String(latest._meta[CHECKS]?.safety?.verdict ?? "not_scanned");
+  } catch (e) {
+    if (e instanceof RegistryError) {
+      const hidden = await db
+        .prepare("SELECT scan_verdict FROM registry_servers WHERE name = ? AND is_latest = 1 AND scan_verdict = 'flagged' AND status != 'deleted'")
+        .bind(name)
+        .first<{ scan_verdict: string }>();
+      if (hidden) return new Response(badgeSvg("bounty safety", "flagged", "#b3261e"), { status: 200, headers });
+      return new Response(badgeSvg("bounty safety", "not listed", "#555555"), { status: 404, headers });
+    }
+    throw e;
+  }
+  const map: Record<string, [string, string]> = {
+    passed: ["passing", "#12733c"],
+    flagged: ["flagged", "#b3261e"],
+    warning: ["warning", "#9a5a00"],
+    partial: ["partial", "#9a5a00"],
+  };
+  const [val, color] = map[verdict] ?? ["pending", "#555555"];
+  return new Response(badgeSvg("bounty safety", val, color), { status: 200, headers });
+}
+
+export async function registryServerPage(db: D1Database, name: string, origin = "https://bounty.brelsfordsoftware.com"): Promise<Response> {
   let v: { servers: Entry[] };
   try { v = await serverVersions(db, name); } catch (e) {
     const hidden = e instanceof RegistryError
@@ -143,6 +191,9 @@ export async function registryServerPage(db: D1Database, name: string): Promise<
   const latest = v.servers.find((e) => e._meta[OFFICIAL]?.isLatest) ?? v.servers[v.servers.length - 1];
   const s = latest.server, ch = latest._meta[CHECKS] ?? {};
   const site = href(s.websiteUrl), repo = href(s.repository?.url);
+  const encPath = enc(s.name);
+  const badgePath = `/registry/servers/${encPath}/badge.svg`;
+  const badgeMd = `[![Bounty safety scan](${origin}${badgePath})](${origin}/registry/servers/${encPath})`;
   return shell(
     `${s.title || s.name}: MCP server`,
     String(s.description ?? ""),
@@ -153,6 +204,10 @@ export async function registryServerPage(db: D1Database, name: string): Promise<
 ${(Array.isArray(s.remotes) ? s.remotes : []).map((r: any) => `<p>Connect your MCP client to <code>${esc(r.url)}</code> <span class="mut">(${esc(r.type)})</span></p>`).join("")}
 <p class="mut">${site ? `<a href="${site}" rel="nofollow ugc">Website</a> · ` : ""}${repo ? `<a href="${repo}" rel="nofollow ugc">Source</a> · ` : ""}Versions: ${v.servers.map((e) => esc(e.server.version)).join(", ")}${ch.lastCheckedAt ? ` · last checked ${esc(String(ch.lastCheckedAt).slice(0, 10))}` : ""}</p>
 ${safetySection(ch.safety)}
+<h2>Safety badge</h2>
+<p><img src="${esc(badgePath)}" alt="Bounty safety scan status for ${esc(s.name)}"></p>
+<p class="mut">Embed this live badge in your README or docs. It reflects the latest automatic safety scan.</p>
+<pre>${esc(badgeMd)}</pre>
 <h2>server.json</h2><pre>${esc(JSON.stringify(s, null, 2))}</pre>
 <p class="mut">API: <code>GET /registry/v0.1/servers/${esc(encodeURIComponent(s.name))}/versions/latest</code></p>`,
   );

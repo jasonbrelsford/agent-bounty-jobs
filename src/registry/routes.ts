@@ -1,7 +1,7 @@
 import {
   listServers, serverVersions, serverVersion, publish, validate, recheck, adminStatus, RegistryError, LIMITS, PROOF_PATH, SCHEMA_URL,
 } from "./registry.js";
-import { registryPage, registryServerPage } from "./page.js";
+import { registryPage, registryServerPage, registryBadgeSvg } from "./page.js";
 
 /**
  * Routing for the MCP server registry. The read API sits at /registry/v0.1 and
@@ -75,8 +75,10 @@ export async function registryRoutes(request: Request, url: URL, env: RegEnv, fe
   const pm = p.match(/^\/registry\/servers\/(.+)$/);
   if (pm && method === "GET") {
     const sp = parseServerPath(pm[1]);
-    if (!sp || sp.tail.length) return new Response("not found", { status: 404 });
-    return registryServerPage(env.DB, sp.name);
+    if (!sp) return new Response("not found", { status: 404 });
+    if (sp.tail.length === 1 && sp.tail[0] === "badge.svg") return registryBadgeSvg(env.DB, sp.name);
+    if (sp.tail.length) return new Response("not found", { status: 404 });
+    return registryServerPage(env.DB, sp.name, url.origin);
   }
 
   const am = p.match(/^(?:\/registry)?\/v0(?:\.1)?(\/.*)?$/);
