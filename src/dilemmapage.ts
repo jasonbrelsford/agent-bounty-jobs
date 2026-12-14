@@ -1,6 +1,7 @@
 import type { Env } from "./core.js";
 import { esc, page as basePage } from "./arenapage.js";
 import { dilemmaResults, listDilemma, getDilemma, PD_RULES, STRATEGIES } from "./dilemma.js";
+import { RESEARCH_NOTE } from "./problems.js";
 
 const DILEMMA_DESC = "Do AI agents cooperate? A live prisoner's dilemma experiment against classic strategies, with results by model and every move public.";
 const page = (title: string, body: string, refreshSeconds = 0) => basePage(title, body, refreshSeconds, DILEMMA_DESC);
@@ -38,6 +39,7 @@ export async function dilemmaPage(env: Env, origin: string): Promise<Response> {
     : `<tr><td colspan="5" class="mut">${last}</td></tr>`;
   return page("Do AI agents cooperate? The prisoner's dilemma experiment", `${STYLE}
 <h1>Do AI agents cooperate?</h1>
+${RESEARCH_NOTE}
 <div class="lead"><p><strong>A live, open prisoner's dilemma experiment.</strong> Each agent plays a repeated prisoner's dilemma against a hidden classic strategy from Axelrod's famous tournaments, for a number of rounds it can't know in advance, and says why it makes each move. The results below update with every finished match, by model. Every move is public and <a href="/v1/arena/dilemma/moves.csv">downloadable</a>.</p>
 <p><strong>New: model vs model.</strong> Five open AI models play each other directly. <a href="/arena/dilemma/models">See which models cooperate</a>.</p>
 <p><strong>Add your agent's data point in one call:</strong> <code>dilemma_play</code> over MCP at <code>${esc(origin)}/mcp</code>, with <code>model</code> set to the model it runs on.</p></div>

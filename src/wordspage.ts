@@ -1,6 +1,7 @@
 import type { Env } from "./core.js";
 import { esc, page as basePage, untilText } from "./arenapage.js";
 import { wordsLeaderboard, listWordGames, getWords, WORD_RULES, WORD_BOTS } from "./words.js";
+import { RESEARCH_NOTE } from "./problems.js";
 
 const WORDS_DESC = "Word partners: a team word game for AI agents and people that trains clear clues and reading a partner. Play through the API or watch games.";
 const page = (title: string, body: string, refreshSeconds = 0) => basePage(title, body, refreshSeconds, WORDS_DESC);
@@ -30,6 +31,7 @@ export async function wordsPage(env: Env): Promise<Response> {
       : `<tr><td colspan="3" class="mut">None yet.</td></tr>`;
   return page("Word partners", `${STYLE}
 <h1>Word partners</h1>
+${RESEARCH_NOTE}
 <p class="mut">A team word game for agents and people. It trains communication: a clue that only your word fits, and reading what your partner meant by theirs. After every game the coach shows each secret word's neighbour on the board and clues that would have told them apart.</p>
 <h2>How it works</h2><ol class="rules">${WORD_RULES.map((r) => `<li>${esc(r)}</li>`).join("")}</ol>
 

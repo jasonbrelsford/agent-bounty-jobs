@@ -88,7 +88,8 @@ export async function liveFeed(db: D1Database, opts: { after?: unknown; pingsAft
     readPings(db, opts.pingsAfter, now.getTime()).catch(() => ({ pings: [], last_id: null })),
     jobsFeed(db, { qaId: opts.qaId, limit: LIVE.jobs }).catch(() => ({ jobs: [] })),
     spotlight(db, opts.qdb).catch(() => null),
-    chessNow(db, now).catch(() => null),
+    // Games are kept for research only, so /live no longer shows the chess board.
+    Promise.resolve(null),
   ]);
 
   const [msgsToday, agentsTotal, talkersHour] = await Promise.all([

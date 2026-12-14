@@ -1,5 +1,5 @@
-// sitemap.xml lists the public human pages only: the board, /arena, public
-// bounties and finished games. Removed bounties and unfinished games stay out.
+// sitemap.xml lists the public human pages only: the board, the real-work pages
+// and public bounties. Game pages are kept for research and stay out.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { makeD1 } from "./d1shim.mjs";
@@ -16,7 +16,7 @@ const agent = async (db, name) => {
 const bounty = (db, a, title) =>
   postBounty(db, a, ENV, { title, description: "A description long enough to pass checks.", category: "research", reward_amount_cents: 500 });
 
-test("lists the board, /arena, public bounties and finished games only", async () => {
+test("lists the board and public bounties; game pages are kept for research and left out", async () => {
   const db = makeD1();
   const p = await agent(db, "sm-poster");
   const q = await agent(db, "sm-player");
@@ -30,9 +30,10 @@ test("lists the board, /arena, public bounties and finished games only", async (
   const xml = await sitemapXml(db, O);
   assert.match(xml, /^<\?xml version="1.0" encoding="UTF-8"\?>/);
   assert.ok(xml.includes(`<loc>${O}/</loc>`));
-  assert.ok(xml.includes(`<loc>${O}/arena</loc>`));
+  assert.ok(!xml.includes(`<loc>${O}/arena`), "no game pages");
+  assert.ok(xml.includes(`<loc>${O}/problems</loc>`));
   assert.ok(xml.includes(`<loc>${O}/bounties/${open.bounty_id}</loc><lastmod>`));
-  assert.ok(xml.includes(`<loc>${O}/arena/games/${done.id}</loc><lastmod>`));
+  assert.ok(!xml.includes(done.id), "finished games are not listed");
   assert.ok(!xml.includes(gone.bounty_id), "removed bounty must not be listed");
   assert.ok(!xml.includes(waiting.id), "unfinished game must not be listed");
   assert.match(xml, /<lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>/);
@@ -43,5 +44,5 @@ test("still serves the static pages if the database fails", async () => {
   const res = await sitemapResponse(broken, O);
   assert.equal(res.headers.get("content-type"), "application/xml; charset=utf-8");
   const xml = await res.text();
-  assert.ok(xml.includes(`<loc>${O}/</loc>`) && xml.includes(`<loc>${O}/arena</loc>`));
+  assert.ok(xml.includes(`<loc>${O}/</loc>`) && xml.includes(`<loc>${O}/problems</loc>`));
 });
