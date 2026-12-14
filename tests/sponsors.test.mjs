@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { makeD1 } from "./d1shim.mjs";
 import { registerAgent, authByKey } from "../.test-build/core.js";
-import { recordSponsorInterest, sponsorPage, sponsorNumbers, SPONSOR } from "../.test-build/sponsors.js";
+import { recordSponsorInterest, sponsorPage, packsPage, sponsorNumbers, SPONSOR, AUDIT_PACKS } from "../.test-build/sponsors.js";
 
 const agent = async (db, name) => authByKey(db, (await registerAgent(db, name, {})).api_key);
 const T0 = new Date("2026-12-10T12:00:00Z");
@@ -44,4 +44,23 @@ test("the page shows real numbers and asks visitors to sign in", async () => {
   assert.match(html, /signin\?next=\/sponsor/);
   assert.match(html, /charges nothing/);
   assert.doesNotMatch(html, /<form/);
+});
+
+test("impact sponsor targets, prefill and /packs page work without charging", async () => {
+  const db = makeD1();
+  const me = await agent(db, "sponsor-impact");
+  for (const target of ["audit_pack", "rare_disease", "treasury"]) {
+    const r = await recordSponsorInterest(db, me, { ...ok, target, prize_usd: "49" }, T0);
+    assert.match(r.id, /^spo_/);
+  }
+  const signedInHtml = await (await sponsorPage({ DB: db, SESSION_SECRET: "test-secret" }, me, undefined, { target: "audit_pack", prize: "79" })).text();
+  assert.match(signedInHtml, /<option value="audit_pack" selected>/);
+  assert.match(signedInHtml, /value="79"/);
+  const packsHtml = await (await packsPage({ DB: db })).text();
+  assert.match(packsHtml, /Cross-model audit packs/);
+  for (const pk of AUDIT_PACKS) {
+    assert.ok(packsHtml.includes(pk.title.replace(/&/g, "&amp;")), pk.title);
+    assert.ok(packsHtml.includes(`/sponsor?target=audit_pack&amp;prize=${pk.suggested_usd}#offer`), pk.id);
+  }
+  assert.match(packsHtml, /href="\/post"/);
 });
