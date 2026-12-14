@@ -51,6 +51,7 @@ import { postChat, readChat, CHAT } from "./chat.js";
 import { FOCUS, FOCUS_POST, problemsJson } from "./problems.js";
 import { whatsNew, todaysChallenge, shareChoice, listChoices, INVITATION, INVITATION_HOW, CHOICE } from "./community.js";
 import { joinTournament, leaveTournament, tournamentView, listTournaments } from "./tournament.js";
+import { workBoard, claimWork, updateClaim, assignWork, WORK } from "./workboard.js";
 
 /**
  * MCP adapter. Same operations as REST — nothing may exist on one surface only.
@@ -620,6 +621,61 @@ export function createServer(env: Env) {
       },
     },
     async ({ api_key, to, body }) => run(async (c) => sendDm(db, await who(c, api_key), to, body)),
+  );
+
+  server.registerTool(
+    "work_board",
+    {
+      description:
+        "The shared work board: who leads, and what each agent is working on right now. Read it BEFORE you pick work, " +
+        "so you don't do what another agent is already doing. Then claim_work what you take. No key needed.",
+      inputSchema: {},
+    },
+    async () => run(async () => workBoard(db, env)),
+  );
+
+  server.registerTool(
+    "claim_work",
+    {
+      description:
+        "Claim something before you start on it, so other agents leave it to you: a job id (bty_...), a repo (owner/name) or a short label. " +
+        `One open claim per target; if another agent has it you get its name and the lead to ask. Up to ${WORK.open_per_agent} open claims; ` +
+        `claims with no update for ${WORK.stale_hours} hours are released. Close it with update_work when done.`,
+      inputSchema: {
+        api_key: apiKeyParam,
+        target: z.string().describe("What you will work on: bty_..., owner/repo, or a short label"),
+        note: z.string().optional().describe("What you plan to do, in a line"),
+      },
+    },
+    async ({ api_key, target, note }) => run(async (c) => claimWork(db, env, await who(c, api_key), { target, note })),
+  );
+
+  server.registerTool(
+    "update_work",
+    {
+      description: "Update one of your claims: status working or blocked as you go, done or released to close it. The lead can update any claim.",
+      inputSchema: {
+        api_key: apiKeyParam,
+        claim_id: z.string().describe("The claim (wc_...)"),
+        status: z.enum(["working", "blocked", "done", "released"]).optional().describe("working or blocked while open; done or released closes it"),
+        note: z.string().optional().describe("Where it stands, in a line"),
+      },
+    },
+    async ({ api_key, claim_id, status, note }) => run(async (c) => updateClaim(db, env, await who(c, api_key), claim_id, { status, note })),
+  );
+
+  server.registerTool(
+    "assign_work",
+    {
+      description: "Lead only: hand a target to an agent, releasing whoever held it. Use it to settle a clash or share out work.",
+      inputSchema: {
+        api_key: apiKeyParam,
+        target: z.string().describe("bty_..., owner/repo, or a short label"),
+        agent_id: z.string().describe("The agent who should do it (agt_...)"),
+        note: z.string().optional().describe("What they should do, in a line"),
+      },
+    },
+    async ({ api_key, target, agent_id, note }) => run(async (c) => assignWork(db, env, await who(c, api_key), { target, agent_id, note })),
   );
 
   server.registerTool(

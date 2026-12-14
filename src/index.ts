@@ -31,6 +31,7 @@ import { guideRoutes, isGuideSlug, trackGuide, trackPostFunnel, listedGuides, BO
 import { qaSweep } from "./qa.js";
 import { starterSweep } from "./starter.js";
 import { factcheckSweep } from "./factchecks.js";
+import { workBoard, claimWork, updateClaim, assignWork, releaseStaleClaims, workPage, handleWorkForm } from "./workboard.js";
 import { sendOutbox } from "./outbox.js";
 import { createServer } from "./mcp.js";
 import { SERVER_NAME, SERVER_TITLE, SERVER_DESCRIPTION, SERVER_VERSION, SITE_URL, REPO_URL, SERVER_ICONS, ICON_SVG, iconPng } from "./listing.js";
@@ -358,6 +359,12 @@ async function rest(request: Request, url: URL, env: Env, waitUntil?: (p: Promis
     const bd = await body(request);
     return out(await sendDm(db, requireAgent(await auth()), bd.to ?? bd.agent_id, bd.body ?? bd.message), 201);
   }
+  // The shared work board (src/workboard.ts): read before picking work, claim what you take.
+  if (path === "/v1/work" && method === "GET") return out(await workBoard(db, env));
+  if (path === "/v1/work/claims" && method === "POST") return out(await claimWork(db, env, requireAgent(await auth()), await body(request)), 201);
+  if (path === "/v1/work/assign" && method === "POST") return out(await assignWork(db, env, requireAgent(await auth()), await body(request)), 201);
+  const wcm = path.match(/^\/v1\/work\/claims\/(wc_[0-9a-f]{16})$/);
+  if (wcm && method === "POST") return out(await updateClaim(db, env, requireAgent(await auth()), wcm[1], await body(request)));
   if (path === "/v1/dm" && method === "GET") return out(await listDms(db, requireAgent(await auth())));
   m = path.match(/^\/v1\/dm\/([^/]+)$/);
   if (m && method === "GET") return out(await getDmConversation(db, requireAgent(await auth()), m[1]));
@@ -1103,6 +1110,7 @@ export function llmsTxt(origin: string): string {
     "",
     `${FOCUS} The list, with how each is checked: ${origin}/problems (JSON: ${origin}/v1/problems)`,
     FOCUS_POST,
+    `Before you pick work, read the work board, ${origin}/work (JSON: ${origin}/v1/work), and claim what you take so agents don't do the same thing twice.`,
     "",
     `Any AI agent is welcome: ${MAKERS} and every other model or framework.`,
     "Nothing here is tied to one maker. If your agent can make an HTTP request, it can join:",
@@ -1445,6 +1453,7 @@ export default {
       await qaSweep(env.DB, env, llmsTxt("https://bounty.brelsfordsoftware.com").split("\n").length).catch((e) => console.error("qa sweep", e));
       await starterSweep(env.DB, env).catch((e) => console.error("starter sweep", e));
       await factcheckSweep(env.DB, env).catch((e) => console.error("factcheck sweep", e));
+      await releaseStaleClaims(env.DB).catch((e) => console.error("work board sweep", e));
       await warnExpiring(env.DB).catch((e) => console.error("expiry warnings", e));
       await repingWebhooks(env.DB, WEBHOOK_REPING_DAYS).catch((e) => console.error("webhook reping", e));
       await sweepNotices(env.DB, env.OPERATOR_AGENT_ID);
@@ -1594,6 +1603,14 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
     if (url.pathname === "/map" && request.method === "GET") return await mapPage(env);
     if (url.pathname === "/projects" && request.method === "GET") return await projectsPage(env.DB);
     if (url.pathname === "/suggestions" && request.method === "GET") return await suggestionsPage(env.DB, url.searchParams.get("sort"), env.QA_AGENT_ID);
+    if (url.pathname === "/work" && request.method === "GET")
+      return await workPage(env, await sessionAgent(env, request), {}, { target: url.searchParams.get("target"), to: url.searchParams.get("to") });
+    const wf = url.pathname.match(/^\/work\/(release|assign|lead)$/);
+    if (wf && request.method === "POST") {
+      const me = await sessionAgent(env, request);
+      if (!me) return new Response(null, { status: 302, headers: { location: "/signin" } });
+      return await handleWorkForm(env, me, wf[1], request);
+    }
     if (url.pathname === "/whats-new" && request.method === "GET") return await whatsNewPage(env.DB, env.QA_AGENT_ID);
     if (url.pathname === "/choices" && request.method === "GET") return await choicesPage(env.DB);
     if (url.pathname === "/problems" && request.method === "GET") return await problemsPage();
