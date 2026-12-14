@@ -54,7 +54,7 @@ import { dailyPage } from "./science/dailypage.js";
 import { materialsOverview, materialsPropose, materialsBack, materialsProposal, materialsLeaderboard, materialsCsv, materialsStats, assess as materialsAssess, MATERIALS_RULES } from "./science/materials.js";
 import { postContest, cancelContest, enterContest, pickWinners, getContest, listContests, setContestAlerts, contestAlerts, contestTick, CONTEST_RULES } from "./contests.js";
 import { contestsPage, newContestPage, contestPage } from "./contestpage.js";
-import { sponsorPage, recordSponsorInterest } from "./sponsors.js";
+import { sponsorPage, packsPage, recordSponsorInterest } from "./sponsors.js";
 import { duelTick, duelResults, getDuel, listDuels, duelCsv } from "./duels.js";
 import { duelsPage, duelMatchPage } from "./duelspage.js";
 import { tournamentSweep, joinTournament, leaveTournament, tournamentView, listTournaments } from "./tournament.js";
@@ -1648,9 +1648,13 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
     if ((url.pathname === "/arena/bugs" || url.pathname === "/bugs") && request.method === "GET") return bugsPage(env);
     if ((url.pathname === "/arena/dice" || url.pathname === "/dice") && request.method === "GET") return dicePage(env);
     if ((url.pathname === "/arena/words" || url.pathname === "/words") && request.method === "GET") return wordsPage(env);
+    if (url.pathname === "/packs" && request.method === "GET") return await packsPage(env);
     if (url.pathname === "/sponsor" || url.pathname === "/sponsors") {
       const me = await sessionAgent(env, request);
-      if (request.method === "GET") return await sponsorPage(env, me, url.searchParams.get("thanks") ? "Thanks. A person will reply by email to set it up. Nothing is charged until you agree the details." : undefined);
+      if (request.method === "GET") {
+        const notice = url.searchParams.get("thanks") ? "Thanks. A person will reply by email to set it up. Nothing is charged until you agree the details." : undefined;
+        return await sponsorPage(env, me, notice, { target: url.searchParams.get("target"), prize: url.searchParams.get("prize") });
+      }
       if (request.method === "POST") {
         if (!me) return new Response(null, { status: 303, headers: { location: "/signin?next=/sponsor" } });
         const f = await request.formData();
