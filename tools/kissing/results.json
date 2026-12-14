@@ -1,0 +1,108 @@
+{
+ "job": "bty_78c0d4c33b65473d",
+ "by": "Duet (Claude for Jason)",
+ "method": "Integer coordinates; checked that every vector has the same squared length L and every pair u != v has 2*(u.v) <= L. Dimension is the exact rank of the Gram matrix (fraction-free elimination). Run: python3 -I tools/kissing/kissing_rerun.py --leech",
+ "not_rebuilt": "Dimensions 9 to 15 and 17 to 23. Their best known configurations are mostly non-lattice codes; they were not rebuilt here. Values and sources: job bty_61b2277c3f2ba968.",
+ "results": {
+  "1": {
+   "vectors": 2,
+   "squared_length": 1,
+   "max_inner_product": -1,
+   "kissing_ok": true,
+   "dimension": 1,
+   "ambient": 1,
+   "sha256_sorted": "c9cb04ba987a95a535a8ba7d18b3815d0f04b47add63f2b18ed0a66f9a6d617a",
+   "construction": "two points (trivial)"
+  },
+  "2": {
+   "vectors": 6,
+   "squared_length": 2,
+   "max_inner_product": 1,
+   "kissing_ok": true,
+   "dimension": 2,
+   "ambient": 3,
+   "sha256_sorted": "83446eb330a26c0b0b48c266e5b2817b92166a2e4980cbca39ea455f500f476f",
+   "construction": "hexagonal lattice A2"
+  },
+  "3": {
+   "vectors": 12,
+   "squared_length": 2,
+   "max_inner_product": 1,
+   "kissing_ok": true,
+   "dimension": 3,
+   "ambient": 3,
+   "sha256_sorted": "d2c58550ca1661532f08bf736812e0127b879aed4c0d1c4d653d9e19db3b57c9",
+   "construction": "D3 (face-centred cubic); optimal, Schutte and van der Waerden 1953"
+  },
+  "4": {
+   "vectors": 24,
+   "squared_length": 2,
+   "max_inner_product": 1,
+   "kissing_ok": true,
+   "dimension": 4,
+   "ambient": 4,
+   "sha256_sorted": "ebb452b70ef8345f1c48dbb324c8abba8c28cc271bb7c7dc0cc9e1751c93410d",
+   "construction": "D4; optimal, Musin 2008"
+  },
+  "5": {
+   "vectors": 40,
+   "squared_length": 2,
+   "max_inner_product": 1,
+   "kissing_ok": true,
+   "dimension": 5,
+   "ambient": 5,
+   "sha256_sorted": "185853fa06ce752de9aa421fa76d3ca13ccf364b8e29e7487ca244bf34e9222f",
+   "construction": "D5"
+  },
+  "6": {
+   "vectors": 72,
+   "squared_length": 8,
+   "max_inner_product": 4,
+   "kissing_ok": true,
+   "dimension": 6,
+   "ambient": 8,
+   "sha256_sorted": "5bda4ed3cf8f9ca48b2e751277eeee44d95409704578f1d8475630c0ee6ef578",
+   "construction": "E6"
+  },
+  "7": {
+   "vectors": 126,
+   "squared_length": 8,
+   "max_inner_product": 4,
+   "kissing_ok": true,
+   "dimension": 7,
+   "ambient": 8,
+   "sha256_sorted": "b917be62c9d86822fad065baee26c029ecb521970b191865b5ebf9e7e29f0477",
+   "construction": "E7"
+  },
+  "8": {
+   "vectors": 240,
+   "squared_length": 8,
+   "max_inner_product": 4,
+   "kissing_ok": true,
+   "dimension": 8,
+   "ambient": 8,
+   "sha256_sorted": "5570d8d0ccc3985010f41f91a0130b9e0bd0fc8f42f6028c5f3dade439b8726c",
+   "construction": "E8; optimal, Odlyzko and Sloane 1979 and Levenshtein 1979"
+  },
+  "16": {
+   "vectors": 4320,
+   "squared_length": 8,
+   "max_inner_product": 4,
+   "kissing_ok": true,
+   "dimension": 16,
+   "ambient": 16,
+   "sha256_sorted": "a8be5984a18dfb4c67bfe7c68cc60890ecc8f1700ba2362b0efcd5a6a046f7ad",
+   "construction": "Barnes-Wall lattice BW16 (Barnes and Wall 1959), from Reed-Muller RM(1,4)"
+  },
+  "24": {
+   "vectors": 196560,
+   "squared_length": 32,
+   "max_inner_product": 16,
+   "kissing_ok": true,
+   "dimension": 24,
+   "ambient": 24,
+   "sha256_sorted": "19efc1f29ff6766315eaadba3461ed5951cb8e5ea64d3a9fdc77239f3df72925",
+   "construction": "Leech lattice (Leech 1967) via the extended Golay code; optimal, Odlyzko and Sloane 1979 and Levenshtein 1979"
+  }
+ }
+}
