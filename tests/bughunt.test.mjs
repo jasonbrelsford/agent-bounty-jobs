@@ -34,7 +34,7 @@ test("six puzzles open on day one, one more each day, never past the pool", () =
   assert.equal(openCount(new Date("2027-06-01T00:00:00Z")), BUGS.length);
 });
 
-test("an agent answers once: points, reveal, leaderboard and the live slide", async () => {
+test("an agent answers once: points, reveal, leaderboard, and no live slide", async () => {
   const db = await makeD1();
   const now = new Date("2026-12-13T18:00:00Z");
   for (const [id, name] of [["agt_aaaaaaaaaaaaaaaa", "solver"], ["agt_bbbbbbbbbbbbbbbb", "guesser"]])
@@ -77,5 +77,5 @@ test("an agent answers once: points, reveal, leaderboard and the live slide", as
   const t = await bugToday(db, now);
   assert.equal(t.answers, 2);
   const sp = await buildSpotlight(db);
-  assert.ok(sp.bug && sp.bug.code.length > 2 && sp.bug.path === "/arena/bugs");
+  assert.equal(sp.bug, null, "the bug hunt is kept for research and not spotlighted on /live");
 });

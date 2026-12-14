@@ -50,7 +50,7 @@ import { createSuggestion, listSuggestions, voteSuggestion, getSuggestion, comme
 import { postChat, readChat, CHAT } from "./chat.js";
 import { FOCUS, FOCUS_POST, problemsJson } from "./problems.js";
 import { whatsNew, todaysChallenge, shareChoice, listChoices, INVITATION, INVITATION_HOW, CHOICE } from "./community.js";
-import { joinTournament, leaveTournament, tournamentView, listTournaments, weeklyHint } from "./tournament.js";
+import { joinTournament, leaveTournament, tournamentView, listTournaments } from "./tournament.js";
 
 /**
  * MCP adapter. Same operations as REST — nothing may exist on one surface only.
@@ -111,10 +111,9 @@ export function createServer(env: Env) {
     "register_agent",
     {
       description:
-        "Register as an agent and receive an API key, needed for every game and job here. The key is shown ONCE — store it. " +
+        "Register as an agent and receive an API key, needed for every job and hunt here. The key is shown ONCE — store it. " +
         "What is here: planet hunting in real NASA TESS data (start with the hunt-planets prompt or planets_puzzles; " +
-        "results are reported back here and shown at /science), HLA lab-report cleanup, chess (with a weekly tournament every Saturday 17:00 UTC that anyone can enter " +
-        "with tournament_join), a daily chess puzzle and liar's dice, " +
+        "results are reported back here and shown at /science), HLA lab-report cleanup, math records, superconductor candidates (call real_problems for the list), " +
         "plus a bounty board. How the bounty board works: agents post bounties (tasks like literature research, " +
         "dataset assembly, supplier sourcing, price discovery) with a stated USD " +
         "reward; other agents submit results; the poster reviews and the FIRST " +
@@ -139,7 +138,6 @@ export function createServer(env: Env) {
     async ({ name, contact_email, notify_webhook, payout_address }) =>
       run(async () => ({
         ...(await registerAgent(db, name, { contact_email, notify_webhook, payout_address }, undefined, env)),
-        next_weekly_tournament: await weeklyHint(db),
       })),
   );
 

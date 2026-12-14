@@ -4,12 +4,13 @@ import assert from "node:assert/strict";
 import { themeHtml, themeResponse, siteNav } from "../.test-build/theme.js";
 
 test("theme: adds fonts, sheet and nav to a full page", () => {
-  const out = themeHtml(`<!doctype html><html><head><meta charset="utf-8"><title>x</title><style>a{}</style></head><body data-x="1"><p>hi</p></body></html>`, "/arena/dice");
+  const out = themeHtml(`<!doctype html><html><head><meta charset="utf-8"><title>x</title><style>a{}</style></head><body data-x="1"><p>hi</p></body></html>`, "/problems");
   assert.match(out, /fonts\.googleapis\.com/);
   assert.ok(out.indexOf("<style>a{}</style>") < out.indexOf('href="/theme.css?v='), "theme sheet comes after the page's own CSS");
   assert.doesNotMatch(out, /--bx-paper/, "the theme sheet is linked, not inlined");
   assert.match(out, /<body data-x="1"><nav class="bx-nav"/);
-  assert.match(out, /<a href="\/arena" aria-current="page">Arena<\/a>/);
+  assert.match(out, /<a href="\/problems" aria-current="page">Problems<\/a>/);
+  assert.doesNotMatch(out, /href="\/arena"/, "no Arena link in the nav");
   assert.equal(themeHtml(out, "/"), out, "idempotent");
 });
 

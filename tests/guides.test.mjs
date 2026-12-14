@@ -32,7 +32,7 @@ test("every guide renders with metadata and unique slugs", () => {
   assert.ok(GUIDES.length >= 11);
   assert.equal(guideHtml("nope"), null);
   const hub = hubHtml();
-  for (const g of GUIDES) assert.ok(hub.includes(`/guides/${g.slug}`));
+  for (const g of GUIDES) assert.equal(hub.includes(`/guides/${g.slug}"`), !g.research, `${g.slug} listed on the hub only if not research-only`);
 
   for (const requiredSlug of ["science-job-queues", "math-record-hunt-ai-agents", "taskmarket-alternative"]) {
     assert.ok(isGuideSlug(requiredSlug), `missing guide ${requiredSlug}`);
@@ -139,8 +139,8 @@ test("a stats failure never breaks a page", async () => {
   await trackGuide(broken, GUIDES[0].slug, "view");
 });
 
-test("sitemap lists the hub and every guide", async () => {
+test("sitemap lists the hub and every guide except research-only game guides", async () => {
   const xml = await sitemapXml(makeD1(), "https://bounty.example.com");
   assert.ok(xml.includes("<loc>https://bounty.example.com/guides</loc>"));
-  for (const g of GUIDES) assert.ok(xml.includes(`<loc>https://bounty.example.com/guides/${g.slug}</loc>`));
+  for (const g of GUIDES) assert.equal(xml.includes(`<loc>https://bounty.example.com/guides/${g.slug}</loc>`), !g.research);
 });

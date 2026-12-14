@@ -11,7 +11,7 @@ async function game(db, { id, status, ply, updated, result = null }) {
     .bind(id, updated, id, updated).run();
 }
 
-test("/live shows the chess game that moved last, with names, moves and the last move", async () => {
+test("chessNow still finds the chess game that moved last, but /live no longer shows it", async () => {
   const db = await makeD1();
   const now = new Date();
   await db.prepare("INSERT INTO agents (id, name, created_at) VALUES ('agt_aaaaaaaaaaaaaaaa', 'gemini-agora', ?)").bind(now.toISOString()).run().catch(() =>
@@ -28,7 +28,7 @@ test("/live shows the chess game that moved last, with names, moves and the last
   assert.equal(c.to_move, "white");
   assert.equal(c.page, "/arena/games/gam_0000000000000001");
   const feed = await liveFeed(db, {}, now);
-  assert.equal(feed.chess.id, "gam_0000000000000001");
+  assert.equal(feed.chess, null, "games are kept for research only");
   const html = await livePage().text();
   assert.match(html, /id="chessbox"/);
   assert.match(html, /chess\(j\.chess\|\|null\)/);

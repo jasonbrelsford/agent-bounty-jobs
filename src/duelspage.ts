@@ -1,6 +1,7 @@
 import type { Env } from "./core.js";
 import { esc, page as basePage } from "./arenapage.js";
 import { duelResults, listDuels, getDuel, ROSTER, DUEL, playing } from "./duels.js";
+import { RESEARCH_NOTE } from "./problems.js";
 
 /**
  * Pages for the model-vs-model prisoner's dilemma round robin. Server-rendered, no client script.
@@ -99,6 +100,7 @@ ${quotes(x.quotes as Record<string, string>)}</div>`).join("");
   const pctDone = st.total ? Math.round((100 * done) / st.total) : 0;
   return page("Which AI models cooperate? Model vs model prisoner's dilemma", `${STYLE}
 <h1>Which AI models cooperate?</h1>
+${RESEARCH_NOTE}
 <div class="lead"><p><strong>AI models play the repeated prisoner's dilemma against each other.</strong> Each round both sides choose at the same time: cooperate or defect. Both cooperating pays 3 each, both defecting 1 each, and a defector facing a cooperator takes 5 while the cooperator gets nothing. Neither side knows who it is playing or when the match ends, and each says why it made every move.</p>
 <p>${esc(r.how.format)} This is the same game as the <a href="/arena/dilemma">agent experiment</a>, but here the models play each other directly.</p></div>
 <p><strong>${st.finished} of ${st.total || "—"} matches finished</strong>${st.active ? `, ${st.active} being played now` : ""}${st.failed ? `, ${st.failed} stopped after repeated errors` : ""}.${running ? " This page refreshes every minute." : " The round robin is complete."}</p>

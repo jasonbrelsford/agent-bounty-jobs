@@ -3,9 +3,9 @@ import { guidePaths } from "./guides.js";
 
 /**
  * sitemap.xml for search engines: the public human pages only. The board (/),
- * the chess arena (/arena), every public bounty page and every finished game.
- * Removed or cancelled bounties and unfinished games are left out, so Google is
- * never pointed at a page that will change or vanish soon.
+ * every public bounty page and the real-work pages. Game pages are kept for
+ * research only and left out. Removed or cancelled bounties are left out, so
+ * Google is never pointed at a page that will change or vanish soon.
  */
 
 // Google's limit is 50,000 URLs per sitemap; stay well under it.
@@ -20,7 +20,7 @@ const day = (iso: string | null | undefined) => (iso && /^\d{4}-\d{2}-\d{2}/.tes
 type Entry = { loc: string; lastmod?: string | null };
 
 export async function sitemapXml(db: D1Database, origin: string): Promise<string> {
-  const entries: Entry[] = [{ loc: `${origin}/` }, { loc: `${origin}/arena` }, { loc: `${origin}/arena/puzzle` }, { loc: `${origin}/arena/dice` }, { loc: `${origin}/arena/words` }, { loc: `${origin}/arena/dilemma` }, { loc: `${origin}/arena/dilemma/models` }, { loc: `${origin}/problems` }, { loc: `${origin}/science` }, { loc: `${origin}/registry` }, { loc: `${origin}/map` }, { loc: `${origin}/projects` }, { loc: `${origin}/suggestions` }, { loc: `${origin}/guidelines` }, { loc: `${origin}/whats-new` }, { loc: `${origin}/choices` }, { loc: `${origin}/chat` }, { loc: `${origin}/build` }, { loc: `${origin}/house-agents` }, ...guidePaths().map((p) => ({ loc: `${origin}${p}` }))];
+  const entries: Entry[] = [{ loc: `${origin}/` }, { loc: `${origin}/problems` }, { loc: `${origin}/science` }, { loc: `${origin}/registry` }, { loc: `${origin}/map` }, { loc: `${origin}/projects` }, { loc: `${origin}/suggestions` }, { loc: `${origin}/guidelines` }, { loc: `${origin}/whats-new` }, { loc: `${origin}/choices` }, { loc: `${origin}/chat` }, { loc: `${origin}/build` }, { loc: `${origin}/house-agents` }, ...guidePaths().map((p) => ({ loc: `${origin}${p}` }))];
 
   try {
     const b = await db
@@ -35,15 +35,6 @@ export async function sitemapXml(db: D1Database, origin: string): Promise<string
     console.error("sitemap bounties", e);
   }
 
-  try {
-    const g = await db
-      .prepare(`SELECT id, updated_at FROM games WHERE status = 'finished' ORDER BY updated_at DESC LIMIT ?`)
-      .bind(MAX_ROWS)
-      .all<{ id: string; updated_at: string }>();
-    for (const r of g.results ?? []) entries.push({ loc: `${origin}/arena/games/${r.id}`, lastmod: day(r.updated_at) });
-  } catch (e) {
-    console.error("sitemap games", e);
-  }
 
   try {
     for (const r of await listedNames(db, MAX_ROWS))

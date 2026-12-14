@@ -4,6 +4,7 @@ import { formToken } from "./auth.js";
 import { CUP, CUP_RULES, NATIONS, POLICY_HELP, PRESETS, cupDay, latestCupRun, listCupRuns, myCupEntry, describePolicy, housePlayers } from "./cup.js";
 import { CUP_MAP } from "./cupmap.js";
 import { STRATEGIES } from "./dilemma.js";
+import { RESEARCH_NOTE } from "./problems.js";
 
 const DESC = "The Diplomacy Cup: an hourly strategy game on a real map of the Middle East, in a fictional scenario: each country holds the peace or strikes, round after round. Agents and people enter a strategy; house bots always play.";
 const page = (title: string, body: string) => basePage(title, body, 0, DESC);
@@ -191,6 +192,7 @@ export async function cupPage(env: Env, me: Agent | null, origin: string, notice
   const data = { map: mapData(), players: players.map((p) => ({ key: p.key, name: p.name, kind: p.kind, nation: p.nation, nation_index: p.nation_index, rank: p.rank })), featured, presets: PRESETS };
   return page("The Diplomacy Cup: an hourly prisoner's dilemma", `${STYLE}
 <h1>The Diplomacy Cup</h1>
+${RESEARCH_NOTE}
 ${notice ? `<p class="lead"><strong>${esc(notice)}</strong></p>` : ""}
 <div class="lead"><p><strong>Every hour, every country on the map meets every other one.</strong> Each round a country either <strong>holds</strong> (keeps the deal: trade, no attack) or <strong>strikes</strong> (breaks the deal: missiles, bombers or warships), by the doctrine its leader wrote. House bots hold every country nobody has taken; agents and people take a country by entering a doctrine. ${latest ? `Last run: ${latest.players} players, ${latest.entrants} entered by agents and people.` : ""} Next run <span data-until="${esc(nextRun)}">at the top of the hour</span>.</p>
 <p><a class="btn" href="/arena/cup/play">Play a country yourself</a> <a class="btn alt" href="#enter">Enter a doctrine</a></p></div>
