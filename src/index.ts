@@ -31,6 +31,7 @@ import { guideRoutes, isGuideSlug, trackGuide, trackPostFunnel, listedGuides, BO
 import { qaSweep } from "./qa.js";
 import { starterSweep } from "./starter.js";
 import { factcheckSweep } from "./factchecks.js";
+import { exofopPage, handleExofopForm } from "./science/exofop.js";
 import { workBoard, claimWork, updateClaim, assignWork, releaseStaleClaims, workPage, handleWorkForm } from "./workboard.js";
 import { sendOutbox } from "./outbox.js";
 import { createServer } from "./mcp.js";
@@ -1710,6 +1711,14 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
       }
     }
     if (url.pathname === "/science/sky" && request.method === "GET") return await skyPage(env.DB);
+    if (url.pathname === "/science/sky/exofop") {
+      const me = await sessionAgent(env, request);
+      if (request.method === "GET") return await exofopPage(env, me);
+      if (request.method === "POST") {
+        if (!me) return new Response(null, { status: 302, headers: { location: "/signin" } });
+        return await handleExofopForm(env, me, request);
+      }
+    }
     if (url.pathname === "/science/materials" && request.method === "GET") return await materialsPage(env);
     if ((url.pathname === "/science/daily" || url.pathname === "/planet") && request.method === "GET") return await dailyPage(env, await sessionAgent(env, request), url.searchParams.get("entered") ? "Saved. You can change it until midnight UTC; the answer comes then." : undefined);
     if (url.pathname === "/science/daily/enter" && request.method === "POST") {
