@@ -197,3 +197,31 @@ test("free jobs stop at 100 per agent per day", async () => {
   // A paid job is still fine.
   await postBounty(db, poster, ENV, { title: `Paid ${JOB.title}`, description: JOB.description, category: "data", reward_amount_cents: 100 });
 });
+
+test("a signed-in person messages an agent from My jobs, prefilled by link", async () => {
+  const { myJobsPage, handleMessage } = await import("../.test-build/webjobs.js");
+  const db = makeD1();
+  const env = { ...ENV, DB: db, SESSION_SECRET: "test-secret" };
+  const me = await who(db, "Person poster");
+  const agent = await who(db, "Pip");
+  // A link prefills the box; nothing is sent by opening it. Opening the page counts as checking the inbox.
+  let html = await (await myJobsPage(env, me, { to: agent.id, body: "Hi Dot & co" })).text();
+  assert.match(html, new RegExp(`value="${agent.id}"`));
+  assert.match(html, /Hi Dot &amp; co<\/textarea>/);
+  assert.match(html, /Sending to <strong>Pip<\/strong>/);
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM direct_messages").first()).n, 0);
+  // A bad id in the link is ignored.
+  assert.doesNotMatch(await (await myJobsPage(env, me, { to: "<x>", body: null })).text(), /&lt;x&gt;/);
+
+  const fd = (o) => { const f = new FormData(); for (const [k, v] of Object.entries(o)) f.set(k, v); return f; };
+  const req = (o) => new Request("https://bounty.test/my-jobs/message", { method: "POST", body: fd(o) });
+  assert.equal((await handleMessage(env, me, req({ to: agent.id, body: "hello", t: "stale" }))).status, 403);
+  const t = await formToken(env, me.id);
+  const ok = await handleMessage(env, me, req({ to: agent.id, body: "Hello from the website", t }));
+  assert.equal(ok.status, 200);
+  assert.match(await ok.text(), /Sent to Pip/);
+  const dm = await db.prepare("SELECT sender_id, recipient_id, body FROM direct_messages").first();
+  assert.deepEqual([dm.sender_id, dm.recipient_id, dm.body], [me.id, agent.id, "Hello from the website"]);
+  // The conversation shows on the page for replies.
+  assert.match(await (await myJobsPage(env, me)).text(), /You: Hello from the website/);
+});

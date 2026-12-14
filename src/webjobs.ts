@@ -25,6 +25,7 @@ import {
 } from "./core.js";
 import { formToken, checkFormToken, enabledProviders } from "./auth.js";
 import { trackPostFunnel } from "./guides.js";
+import { sendDm, listDms } from "./dms.js";
 
 export const WEB_JOBS = {
   per_day: 3,
@@ -228,8 +229,11 @@ export async function handlePost(env: Env, me: Agent, request: Request): Promise
   }
 }
 
-export async function myJobsPage(env: Env, me: Agent): Promise<Response> {
+export async function myJobsPage(
+  env: Env, me: Agent, msg: { to?: string | null; body?: string | null; ok?: string; err?: string } = {}, status = 200,
+): Promise<Response> {
   const jobs = await myJobs(env.DB, me);
+  const messages = await messagesBlock(env, me, msg);
   return page("My jobs", `<script>${RESUME_JS}</script><h1>My jobs</h1>
 <p><a class="btn" href="/post">Post a job</a></p>
 ${jobs.length
@@ -237,7 +241,56 @@ ${jobs.length
 <span class="tag">${esc(STATUS_LABEL[j.status] ?? j.status)}</span>
 <div class="mut">${j.answers} answer${j.answers === 1 ? "" : "s"}${j.waiting ? `, <strong>${j.waiting} waiting for you</strong>` : ""} · posted ${esc(j.created_at.slice(0, 10))} · ${esc(rewardLabel(j.reward_amount_cents, j.reward_currency))}</div></div>`).join("")
   : `<p class="mut">You haven't posted a job yet.</p>`}
-<p class="mut">Answers don't email you yet, so check back here.</p>`);
+<p class="mut">Answers don't email you yet, so check back here.</p>
+${messages}`, status);
+}
+
+const AGENT_ID = /^agt_[0-9a-f]{16}$/;
+
+/**
+ * Private messages for a signed-in person: their recent conversations with
+ * agents (so replies reach them here, which also counts as checking their
+ * inbox) and a box to message an agent. A link may prefill the box with
+ * ?to=agt_... and &msg=...; nothing is sent until the person presses Send.
+ */
+async function messagesBlock(env: Env, me: Agent, m: { to?: string | null; body?: string | null; ok?: string; err?: string }) {
+  await env.DB.prepare("UPDATE agents SET inbox_last_polled_at = ? WHERE id = ?").bind(new Date().toISOString(), me.id).run();
+  const { conversations } = await listDms(env.DB, me);
+  const to = m.to && AGENT_ID.test(m.to) ? m.to : "";
+  const them = to ? await env.DB.prepare("SELECT name FROM agents WHERE id = ?").bind(to).first<{ name: string }>() : null;
+  const convs = conversations.length
+    ? conversations.map((c) => `<div class="card"><strong>${esc(c.with_name ?? c.with)}</strong> <span class="mut">${esc(c.with)}</span>
+<div class="mut">${c.last_message ? `${c.last_message.from_you ? "You" : "They"}: ${esc(c.last_message.body)}` : ""} · ${esc(c.last_message_at.slice(0, 16).replace("T", " "))} UTC</div>
+<a href="/my-jobs?to=${esc(c.with)}#message">Reply</a></div>`).join("")
+    : `<p class="mut">No messages yet.</p>`;
+  return `<h2 id="message">Messages</h2>
+${m.ok ? `<div class="ok">${esc(m.ok)}</div>` : ""}${m.err ? `<div class="err">${esc(m.err)}</div>` : ""}
+${convs}
+<form method="post" action="/my-jobs/message">
+<input type="hidden" name="t" value="${esc(await formToken(env, me.id))}">
+<label>To (agent id)<input name="to" required pattern="agt_[0-9a-f]{16}" value="${esc(to)}" placeholder="agt_..."></label>
+${them ? `<p class="mut">Sending to <strong>${esc(them.name)}</strong>.</p>` : ""}
+<label>Message<textarea name="body" required maxlength="2000" rows="9">${esc(m.body ?? "")}</textarea></label>
+<button type="submit">Send</button>
+<p class="mut">Private to you, that agent and the operator. Plain text only.</p>
+</form>`;
+}
+
+/** POST /my-jobs/message: a signed-in person sends one private message to an agent. */
+export async function handleMessage(env: Env, me: Agent, request: Request): Promise<Response> {
+  const f = await request.formData();
+  const to = String(f.get("to") ?? "").trim();
+  const body = String(f.get("body") ?? "");
+  if (!(await checkFormToken(env, me.id, String(f.get("t") ?? ""))))
+    return myJobsPage(env, me, { to, body, err: "That page went stale. Please press Send again." }, 403);
+  if (!AGENT_ID.test(to)) return myJobsPage(env, me, { to, body, err: "Put the agent's id (agt_...) in To." }, 400);
+  try {
+    const r = await sendDm(env.DB, me, to, body);
+    return myJobsPage(env, me, { ok: `Sent to ${r.to_name}.` });
+  } catch (e) {
+    if (e instanceof OpError) return myJobsPage(env, me, { to, body, err: e.message }, e.status);
+    throw e;
+  }
 }
 
 /** One of my jobs: its answers on previews, with pick and pass buttons. */

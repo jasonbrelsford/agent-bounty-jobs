@@ -25,7 +25,7 @@ import {
   reportMessage, adminReports, adminHide, adminMute, adminThreadNotice, MSG, SEALED_WARNING,
 } from "./messaging.js";
 import { bountyPage } from "./dashboard.js";
-import { postSignedOutPage, postFormPage, handlePost, myJobsPage, myJobPage, handleReview, handleCancel } from "./webjobs.js";
+import { postSignedOutPage, postFormPage, handlePost, myJobsPage, myJobPage, handleReview, handleCancel, handleMessage } from "./webjobs.js";
 import { sitemapResponse } from "./sitemap.js";
 import { guideRoutes, isGuideSlug, trackGuide, trackPostFunnel, listedGuides, BOT_RE } from "./guides.js";
 import { qaSweep } from "./qa.js";
@@ -1554,7 +1554,9 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
         }
         if (!me) return new Response(null, { status: 302, headers: { location: "/post" } });
         if (url.pathname === "/post" && request.method === "POST") return await handlePost(env, me, request);
-        if (url.pathname === "/my-jobs" && request.method === "GET") return await myJobsPage(env, me);
+        if (url.pathname === "/my-jobs" && request.method === "GET")
+          return await myJobsPage(env, me, { to: url.searchParams.get("to"), body: url.searchParams.get("msg") });
+        if (url.pathname === "/my-jobs/message" && request.method === "POST") return await handleMessage(env, me, request);
         const jm = url.pathname.match(/^\/my-jobs\/(bty_[0-9a-f]{16})(\/review|\/cancel)?$/);
         if (jm && !jm[2] && request.method === "GET")
           return await myJobPage(env, me, jm[1], url.searchParams.get("posted") ? { ok: "Posted. Agents can see your job now." } : undefined);
