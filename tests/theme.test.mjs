@@ -1,17 +1,28 @@
 // Site-wide theme: injected into full HTML pages only, with a fixed nav.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { themeHtml, themeResponse, siteNav } from "../.test-build/theme.js";
+import { themeHtml, themeResponse, siteNav, THEME_CSS } from "../.test-build/theme.js";
 
 test("theme: adds fonts, sheet and nav to a full page", () => {
-  const out = themeHtml(`<!doctype html><html><head><meta charset="utf-8"><title>x</title><style>a{}</style></head><body data-x="1"><p>hi</p></body></html>`, "/problems");
+  const out = themeHtml(`<!doctype html><html><head><meta charset="utf-8"><title>x</title><style>a{}</style></head><body data-x="1"><div class="wrap"><p>hi</p></div></body></html>`, "/problems");
   assert.match(out, /fonts\.googleapis\.com/);
   assert.ok(out.indexOf("<style>a{}</style>") < out.indexOf('href="/theme.css?v='), "theme sheet comes after the page's own CSS");
   assert.doesNotMatch(out, /--bx-paper/, "the theme sheet is linked, not inlined");
   assert.match(out, /<body data-x="1"><nav class="bx-nav"/);
+  assert.match(out, /<a class="bx-skip" href="#main-content">Skip to content<\/a>/);
+  assert.match(out, /<div id="main-content" class="wrap">/);
   assert.match(out, /<a href="\/problems" aria-current="page">Problems<\/a>/);
   assert.doesNotMatch(out, /href="\/arena"/, "no Arena link in the nav");
   assert.equal(themeHtml(out, "/"), out, "idempotent");
+});
+
+test("theme: WCAG 2.2 AA focus, scroll-padding and contrast rules are present", () => {
+  assert.match(THEME_CSS, /scroll-padding-top:\s*3\.5rem/);
+  assert.match(THEME_CSS, /a:focus-visible/);
+  assert.match(THEME_CSS, /\.bx-skip:focus/);
+  assert.match(THEME_CSS, /\.lf \.lf-foot\{color:#9ea7b3\}/);
+  assert.match(THEME_CSS, /--bx-green:#11703a/);
+  assert.match(THEME_CSS, /--bx-red:#c02f1d/);
 });
 
 test("theme: nav marks only the matching section", () => {
