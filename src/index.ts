@@ -31,6 +31,7 @@ import { guideRoutes, isGuideSlug, trackGuide, trackPostFunnel, listedGuides, BO
 import { qaSweep } from "./qa.js";
 import { starterSweep } from "./starter.js";
 import { factcheckSweep } from "./factchecks.js";
+import { sendOutbox } from "./outbox.js";
 import { createServer } from "./mcp.js";
 import { SERVER_NAME, SERVER_TITLE, SERVER_DESCRIPTION, SERVER_VERSION, SITE_URL, REPO_URL, SERVER_ICONS, ICON_SVG, iconPng } from "./listing.js";
 import { dashboard } from "./dashboard.js";
@@ -1437,6 +1438,7 @@ export default {
       // Idea market: post the site team's starter ideas once; every ten minutes
       // credit today's challenge and apply the plain-rule mediation.
       await communityTick(env, new Date(event.scheduledTime)).catch((e) => console.error("community", e));
+      await sendOutbox(env.DB).catch((e) => console.error("outbox", e));
       if (new Date(event.scheduledTime).getUTCMinutes() !== 17) return;
       await expireOverdue(env.DB);
       // Free QA tasks: check answers, award the first right one, keep a copy open.
