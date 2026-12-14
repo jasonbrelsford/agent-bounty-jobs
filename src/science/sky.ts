@@ -30,7 +30,7 @@ export const SKY = {
 
 const VERDICTS = new Set(["quiet", "flagged", "candidate", "too_noisy", "no_data"]);
 const FLAGS = new Set(["too_few_dips", "odd_even_differ", "secondary_eclipse", "too_deep", "one_event", "no_dip", "smooth_variation", "too_long_for_orbit",
-  "orbit_too_close", "too_big_for_planet", "v_shaped", "centroid_shift", "not_repeated", "known_toi", "known_eclipsing_binary", "noise_can_make_it"]);
+  "orbit_too_close", "too_big_for_planet", "v_shaped", "centroid_shift", "not_repeated", "known_toi", "known_eclipsing_binary", "noise_can_make_it", "star_varies"]);
 /** The vetting line the search sends: plain text only, no markup, no links. */
 const vetText = (v: unknown): string | null => {
   if (typeof v !== "string") return null;
@@ -259,6 +259,7 @@ const FLAG_WORDS: Record<string, string> = {
   centroid_shift: "the light centre moves, so the dip is on a neighbour", not_repeated: "doesn't come back in other sectors",
   known_toi: "already a TESS Object of Interest", known_eclipsing_binary: "a known eclipsing binary",
   noise_can_make_it: "shuffled noise made a dip this strong too often",
+  star_varies: "the star itself varies like a wave at a whole fraction of the dip's period",
 };
 
 export async function skyPage(db: D1Database): Promise<Response> {

@@ -9,6 +9,9 @@ Run on every signal that passes the first search checks:
   - the pixels:  does the star's light centre move during the dip? If it does, the dip
                  is on a neighbour inside the same TESS pixels.
   - other sectors of the same star: does the dip come back at the same period and depth?
+  - the star's own variability: a pulsating or spotted star brightens and dims like a wave.
+                 If the dip's period is a whole multiple of that wave (or the same period), the
+                 search has folded the wave's troughs together, not found a transit.
   - catalogues:  NASA's TOI list (ExoFOP), the TESS eclipsing binary catalogue
                  (Prsa et al. 2022, VizieR J/ApJS/258/16), and Gaia DR3 for neighbours
                  bright enough to make the dip themselves.
@@ -27,6 +30,12 @@ CENTROID_SIGMA = 3.0
 CENTROID_MIN_ARCSEC = 0.5
 OTHER_SECTORS_MAX = 3
 BLEND_RADIUS_ARCSEC = 42.0  # two TESS pixels
+WAVE_POWER_MIN = 0.15       # share of the out-of-dip brightness changes one wave explains
+WAVE_MULTIPLE_TOL = 0.01    # how close the dip's period must be to a whole multiple of the wave
+WAVE_MULTIPLE_MAX = 10
+WAVE_EXACT_TOL = 0.002      # a near-exact multiple counts even when the wave is weak against the noise
+WAVE_EXACT_POWER_MIN = 0.03
+WAVE_AMP_OF_DEPTH = 0.3     # the wave must be big enough to make the dip; a hot Jupiter's small light wave is not
 
 TOI_CSV = "https://exofop.ipac.caltech.edu/tess/download_toi.php?sort=toi&output=csv"
 # CDS first, then its official mirrors (CfA, Japan, India), so one site being down does not skip the check.
@@ -71,6 +80,34 @@ def shape_check(t, r, P, T0, D):
     ratio = dc / de if de > 0 else float("inf")
     flags = ["v_shaped"] if dc - de > 3 * err and ratio > V_RATIO_MAX else []
     return {"centre_depth_ppm": round(float(dc * 1e6)), "edge_depth_ppm": round(float(de * 1e6))}, flags
+
+
+def variability_check(t, f, P, T0, D, depth_ppm):
+    """Does the star itself vary like a wave, with the dip's period a whole multiple of it?
+
+    Uses the raw light curve with the dips cut out, so a real transit on a quiet star leaves
+    almost nothing for the wave search to find."""
+    from astropy.timeseries import LombScargle
+    ph = ((t - T0 + 0.5 * P) % P) - 0.5 * P
+    keep = np.abs(ph) > D
+    tt, ff = t[keep], f[keep] / np.median(f[keep]) - 1
+    if len(tt) < 1000:
+        return {}, []
+    ls = LombScargle(tt, ff)
+    fr, pw = ls.autopower(minimum_frequency=1 / 15, maximum_frequency=30, samples_per_peak=10)
+    i = int(np.argmax(pw))
+    Pw, power = 1 / fr[i], float(pw[i])
+    k = P / Pw
+    n = int(round(k))
+    multiple = 1 <= n <= WAVE_MULTIPLE_MAX and abs(k - n) < WAVE_MULTIPLE_TOL * n
+    wave = ls.model(np.linspace(0, Pw, 200), fr[i])
+    amp_ppm = float(wave.max() - wave.min()) / 2 * 1e6
+    out = {"wave_period_days": round(float(Pw), 5), "wave_power": round(power, 2), "dip_over_wave_period": round(float(k), 3),
+           "wave_amplitude_ppm": round(amp_ppm)}
+    exact = multiple and abs(k - n) < WAVE_EXACT_TOL * n
+    big = amp_ppm >= WAVE_AMP_OF_DEPTH * depth_ppm
+    hit = multiple and big and (power >= WAVE_POWER_MIN or (exact and power >= WAVE_EXACT_POWER_MIN))
+    return out, (["star_varies"] if hit else [])
 
 
 def centroid_check(t, c1, c2, P, T0, D):
@@ -229,6 +266,7 @@ WORDS = {
     "known_toi": "already a TESS Object of Interest",
     "known_eclipsing_binary": "listed as an eclipsing binary",
     "noise_can_make_it": "shuffled noise made a dip this strong too often in 1,000 trials",
+    "star_varies": "the star itself rises and falls like a wave, and the dip's period is a whole multiple of that wave",
 }
 
 
@@ -237,6 +275,7 @@ def vet(sky, tic, sector, res, lc, t, r):
     P, T0, D, depth = res["period_days"], res["t0_btjd"], res["duration_hours"] / 24, res["depth_ppm"]
     notes, flags = {}, []
     for fn in (lambda: star_check(lc["header"], P, D, depth), lambda: shape_check(t, r, P, T0, D),
+               lambda: variability_check(lc["t"], lc["f"], P, T0, D, depth),
                lambda: centroid_check(lc["t"], lc["c1"], lc["c2"], P, T0, D),
                lambda: other_sectors_check(sky, tic, sector, P, D, depth),
                lambda: toi_check(sky, tic), lambda: eb_check(sky, tic), lambda: blend_check(sky, lc["header"], depth)):
@@ -260,6 +299,8 @@ def summary(notes, flags):
     parts = []
     if "a_over_r" in notes:
         parts.append(f"orbit {notes['a_over_r']} star radii out, body {notes['body_radius_earth']} Earth radii")
+    if "wave_period_days" in notes:
+        parts.append(f"star's own wave every {notes['wave_period_days']} d, {notes['wave_amplitude_ppm']} ppm high (power {notes['wave_power']}); dip period {notes['dip_over_wave_period']}x that")
     if "centroid_shift_arcsec" in notes:
         parts.append(f"light centre moved {notes['centroid_shift_arcsec']} arcsec (error {notes['centroid_err_arcsec']})")
     seen = [s for s in notes.get("other_sectors", []) if "depth_ppm" in s]
