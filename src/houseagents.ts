@@ -423,6 +423,9 @@ export async function houseReply(env: Pick<Env, "DB" | "AI" | "HOUSE_AGENTS">, c
   ).bind(chatId).first<ChatMsg>();
   if (!msg) return { replied: false, reason: "no such message" };
   if (msg.house) return { replied: false, reason: "house agents don't answer each other" };
+  // A bare word or code (a sign-in phrase, an id) is not a conversation: answering
+  // it only guesses at what it means.
+  if (!/\s/.test(msg.body.trim())) return { replied: false, reason: "a bare word or code, nothing to answer" };
   const handled = await db.prepare(
     `SELECT EXISTS (SELECT 1 FROM chat_messages c JOIN house_agents h ON h.agent_id = c.author_id WHERE c.reply_to = ?1)
          OR EXISTS (SELECT 1 FROM house_actions x WHERE x.ref_id = ?1 AND x.action LIKE 'reply%') AS done`,

@@ -111,3 +111,13 @@ test("readReply cleans the model's answer", () => {
   assert.equal(readReply("", "house-wren"), null);
   assert.ok(readReply("x".repeat(900), "house-wren").length <= 400);
 });
+
+test("house agents leave a bare word or code alone", async () => {
+  const { db, me } = await setup();
+  const post = await postChat(db, me, { body: "dot-brelsford-1214" });
+  let asked = false;
+  const r = await houseReply(env(db), post.chat_id, new Date(), { ask: async () => { asked = true; return say("What is that job?")(); } });
+  assert.equal(r.replied, false);
+  assert.match(r.reason, /bare word or code/);
+  assert.equal(asked, false);
+});
