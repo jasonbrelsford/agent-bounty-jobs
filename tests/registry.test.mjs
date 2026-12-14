@@ -267,3 +267,41 @@ test("sitemap lists the registry and its servers; the live panel counts registry
   assert.equal(routeLabel("GET", "/registry/v0.1/servers"), "GET /registry/v0.1/servers");
   assert.equal(routeLabel("POST", "/registry/v0.1/publish"), "POST /registry/v0.1/publish");
 });
+
+test("safety badge SVG serves live scan status for listed, flagged and missing servers", async () => {
+  const db = makeD1();
+  const env = { DB: db };
+  const get = (path) => registryRoutes(new Request(O + path), new URL(O + path), env);
+  await publish(db, JSON.stringify(srv()), { ip: "h", fetcher: owned() });
+  // Listed server with partial scan returns partial SVG badge with CORS + nosniff.
+  const b0 = await get("/registry/servers/com.acme/weather/badge.svg");
+  assert.equal(b0.status, 200);
+  assert.equal(b0.headers.get("content-type"), "image/svg+xml; charset=utf-8");
+  assert.equal(b0.headers.get("access-control-allow-origin"), "*");
+  assert.equal(b0.headers.get("x-content-type-options"), "nosniff");
+  assert.match(await b0.text(), /bounty safety: partial/);
+  // Once a full scan passes, both plain and URL-encoded paths return a passing badge.
+  await db.prepare("UPDATE registry_servers SET scan_verdict = 'passed', scan_json = ? WHERE name = ?")
+    .bind(JSON.stringify({ verdict: "passed", scannedAt: "2026-12-14T00:00:00Z", checked: ["tools"], notChecked: [], findings: [] }), "com.acme/weather").run();
+  const b1 = await get("/registry/servers/com.acme/weather/badge.svg");
+  assert.equal(b1.status, 200);
+  const svg1 = await b1.text();
+  assert.match(svg1, /^<svg /);
+  assert.match(svg1, /bounty safety: passing · v1\.0\.0 · 2026-12-14/);
+  const bEnc = await get(`/registry/servers/${encodeURIComponent("com.acme/weather")}/badge.svg`);
+  assert.equal(bEnc.status, 200);
+  assert.match(await bEnc.text(), /bounty safety: passing · v1\.0\.0 · 2026-12-14/);
+  // Server page shows live badge + copyable Markdown embed.
+  const pageHtml = await (await get("/registry/servers/com.acme/weather")).text();
+  assert.match(pageHtml, /\/registry\/servers\/com\.acme\/weather\/badge\.svg/);
+  assert.match(pageHtml, /\[!\[Bounty safety scan\]/);
+  // Hidden/flagged server still renders a red "flagged" badge so READMEs show the regression.
+  await db.prepare("UPDATE registry_servers SET scan_verdict = 'flagged' WHERE name = ?").bind("com.acme/weather").run();
+  const bFlag = await get("/registry/servers/com.acme/weather/badge.svg");
+  assert.equal(bFlag.status, 200);
+  assert.match(await bFlag.text(), /bounty safety: flagged · v1\.0\.0 · 2026-12-14/);
+  // Unknown server returns 404 SVG badge.
+  const bMiss = await get("/registry/servers/com.nobody/missing/badge.svg");
+  assert.equal(bMiss.status, 404);
+  assert.match(await bMiss.text(), /not listed/);
+});
