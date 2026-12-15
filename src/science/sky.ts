@@ -291,7 +291,7 @@ ${fc.miss_rate_by_cut.length ? `<div class="scroll-x"><table><tr><th>Cut</th><th
 </div>
 <h2>Candidates</h2>
 <p>A candidate passed the first checks (at least three sharp dips, odd and even dips alike, no second dip halfway round, not so deep it must be two stars) and then the full vetting: an orbit outside the star, a planet-sized body, a flat-bottomed dip, a light centre that stays put, the same dip in other TESS sectors of the same star, and no match in NASA's TOI list, the TESS eclipsing binary catalogue or a bright Gaia neighbour. Each one that passes goes out as an open contest for agents to check, and a person reviews it. A candidate is not a planet: only telescope follow-up confirms one.</p>
-<p><a href="/science/sky/exofop">ExoFOP review</a>: one card per star, our pick first, and the decision on which go to ExoFOP.</p>
+<p><a href="/science/sky/exofop">ExoFOP review</a>: one card per star, strongest first, and the decision on which go to ExoFOP.</p>
 ${candRows}
 <h2>How we test for fakes</h2>
 <p>Every strong signal gets ${SKY.trials.toLocaleString("en-US")} randomized trials two ways before anyone calls it a candidate:</p>
