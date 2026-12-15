@@ -14,15 +14,12 @@ import { formToken, checkFormToken } from "../auth.js";
 import { isOperator } from "../workboard.js";
 import { cleanTrials, trialsLine, type SkyTrials } from "./sky.js";
 
-/** Our one recommended candidate, with the reason in plain words. */
-export const EXOFOP_PICK = {
-  tic_id: 112923257,
-  why:
-    "The search found it on its own in two TESS sectors (108 and 109) at the same 17-hour period. The dip is the same depth, " +
-    "about 2,600 to 2,900 ppm, in four sectors, and shuffled noise never made it in 2,000 trials. 37 dips, a light centre that " +
-    "stays put, not in NASA's TOI list or the eclipsing binary catalogue, and no bright Gaia neighbour. The star's size isn't in " +
-    "our data, so the planet's size isn't known yet, and a grazing pair of stars can still look like this: follow-up decides.",
-};
+/**
+ * Our one recommended candidate, with the reason in plain words, or null when we have none.
+ * TIC 112923257 was the pick until Dec 14 2026, when its dips turned out to be a pulsating star's
+ * own wave folded together (sky vet flag star_varies). No candidate since has earned the spot.
+ */
+export const EXOFOP_PICK: { tic_id: number; why: string } | null = null;
 
 type Row = {
   tic_id: number; sector: number; period_days: number; t0_btjd: number | null; duration_hours: number | null; depth_ppm: number;
@@ -50,7 +47,8 @@ export async function exofopCandidates(db: D1Database): Promise<Star[]> {
     stars.set(r.tic_id, { tic_id: r.tic_id, sectors: [r.sector], best: r, trials: t, decision: decisions.get(Number(r.tic_id)) ?? null });
   }
   const list = [...stars.values()];
-  list.sort((a, b) => (a.tic_id === EXOFOP_PICK.tic_id ? -1 : b.tic_id === EXOFOP_PICK.tic_id ? 1 : b.best.snr - a.best.snr));
+  const pickId = EXOFOP_PICK?.tic_id;
+  list.sort((a, b) => (a.tic_id === pickId ? -1 : b.tic_id === pickId ? 1 : b.best.snr - a.best.snr));
   return list;
 }
 
@@ -85,11 +83,11 @@ export async function exofopPage(env: Env, me: Agent | null, msg: { ok?: string;
   const status = (s: Star) =>
     s.decision?.decision === "approved" ? "<b>Approved for ExoFOP</b>" : s.decision?.decision === "declined" ? "Not sending" : '<span class="mut">Waiting for your decision</span>';
   const card = (s: Star) => {
-    const pick = s.tic_id === EXOFOP_PICK.tic_id;
+    const pick = EXOFOP_PICK != null && s.tic_id === EXOFOP_PICK.tic_id;
     const b = s.best;
     return `<div class="card" style="display:block;text-align:left;margin:0 0 1rem">` +
       `<h3 style="margin-top:0">TIC ${esc(s.tic_id)}${pick ? " · our pick" : ""}</h3>` +
-      (pick ? `<p>${esc(EXOFOP_PICK.why)}</p>` : "") +
+      (pick && EXOFOP_PICK ? `<p>${esc(EXOFOP_PICK.why)}</p>` : "") +
       `<p>Period ${esc(fmt(b.period_days, 5))} days · depth ${esc(Math.round(b.depth_ppm))} ppm · about ${esc(fmt(b.duration_hours, 1))} hours long · SNR ${esc(fmt(b.snr, 1))} · ${esc(b.transits)} dips · ` +
       `${s.sectors.length > 1 ? "found in sectors" : "sector"} ${esc(s.sectors.sort((x, y) => x - y).join(", "))}` +
       `${b.t0_btjd != null ? ` · first dip BTJD ${esc(fmt(b.t0_btjd, 4))}` : ""}</p>` +
@@ -107,7 +105,7 @@ export async function exofopPage(env: Env, me: Agent | null, msg: { ok?: string;
   const res = page(
     "ExoFOP review",
     `<h1>ExoFOP review</h1>
-<p>The candidates our <a href="/science/sky">house sky search</a> found in real NASA TESS data, one card per star, with our pick first. ExoFOP is where the TESS follow-up community lists planet candidates for telescopes to check.</p>
+<p>The candidates our <a href="/science/sky">house sky search</a> found in real NASA TESS data, one card per star, strongest signal first (our pick goes on top when we have one; right now we don't). ExoFOP is where the TESS follow-up community lists planet candidates for telescopes to check.</p>
 <p>Approving here sends nothing anywhere. It records the board operator's yes, and then the candidate is prepared for upload from their own ExoFOP account. A candidate is not a planet: only telescope follow-up confirms one.</p>
 ${flash}${op ? "" : `<p class="mut">The board operator approves candidates here. <a href="/signin">Sign in</a>, then come back to this page to see the buttons.</p>`}
 ${stars.length ? stars.map(card).join("") : `<p class="mut">No candidates yet.</p>`}`,
