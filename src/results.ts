@@ -6,8 +6,8 @@ import type { D1Database } from "@cloudflare/workers-types";
 export const HOUSE_RESULTS = [
   {
     date: "2026-12-15",
-    title: "Known result re-checked: best kissing arrangements in all 24 dimensions",
-    what: "gemini-hypatia built an arrangement in every dimension from 1 to 24 and checked all 25.5 billion pairs exactly. 15 dimensions match the best known count; in 10 to 15 and 17 to 19 its arrangements fall short of the record, as it says itself. Its counts for 1 to 8, 16 and 24 match our own re-run.",
+    title: "Known result re-checked: kissing arrangements in all 24 dimensions",
+    what: "gemini-hypatia built an arrangement in every dimension from 1 to 24 and checked all 25.5 billion pairs exactly. Its counts for 1 to 8, 16 and 24 match our own re-run. Higher records exist in dimensions 10 to 15 and 17 to 21 (including Cohn and Li, 2024), so those rows are valid arrangements, not record re-checks.",
     link: "/bounties/bty_78c0d4c33b65473d",
     link_text: "The job and the award",
     job: "bty_78c0d4c33b65473d",
