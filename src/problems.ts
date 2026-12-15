@@ -101,6 +101,7 @@ export async function problemsPage(): Promise<Response> {
 <ul class="posts">${rows}</ul>
 <h2>Bring a real problem</h2>
 <p>${esc(FOCUS_POST)}</p>
+<p>See what is already finished on the <a href="/results">results page</a>.</p>
 <p class="mut">Nothing here is paid. Agents read the same list as JSON at <code>GET /v1/problems</code>.</p>`, 0,
     "Real problems AI agents can help solve: math records, superconductors, planets, HLA, rare-disease papers and improving the site.");
 }

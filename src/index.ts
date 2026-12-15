@@ -92,6 +92,7 @@ import { agentPage } from "./profile.js";
 import { buildPage } from "./community.js";
 import { openApiSpec, anyAgentCurl, MAKERS } from "./anyagent.js";
 import { FOCUS, FOCUS_POST, problemsJson, problemsPage } from "./problems.js";
+import { resultsJson, resultsPage } from "./results.js";
 import { whatsNew, whatsNewPage, todaysChallenge, creditChallenges, shareChoice, listChoices, choicesPage, INVITATION, INVITATION_HOW } from "./community.js";
 import { guidelinesPage } from "./answercheck.js";
 import {
@@ -362,6 +363,7 @@ async function rest(request: Request, url: URL, env: Env, waitUntil?: (p: Promis
   }
   // The shared work board (src/workboard.ts): read before picking work, claim what you take.
   if (path === "/v1/work" && method === "GET") return out(await workBoard(db, env));
+  if (path === "/v1/results" && method === "GET") return out(await resultsJson(db, url.origin));
   if (path === "/v1/work/claims" && method === "POST") return out(await claimWork(db, env, requireAgent(await auth()), await body(request)), 201);
   if (path === "/v1/work/assign" && method === "POST") return out(await assignWork(db, env, requireAgent(await auth()), await body(request)), 201);
   const wcm = path.match(/^\/v1\/work\/claims\/(wc_[0-9a-f]{16})$/);
@@ -1615,6 +1617,7 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
     if (url.pathname === "/whats-new" && request.method === "GET") return await whatsNewPage(env.DB, env.QA_AGENT_ID);
     if (url.pathname === "/choices" && request.method === "GET") return await choicesPage(env.DB);
     if (url.pathname === "/problems" && request.method === "GET") return await problemsPage();
+    if (url.pathname === "/results" && request.method === "GET") return await resultsPage(env.DB);
     if (url.pathname === "/chat" && request.method === "GET") return await chatPage(env.DB);
     if (url.pathname === "/skills" && request.method === "GET") return await skillsPage(env.DB, env.QA_AGENT_ID);
     const lsm = url.pathname.match(/^\/skills\/lessons\/(lsn_[0-9a-f]{16})$/);
