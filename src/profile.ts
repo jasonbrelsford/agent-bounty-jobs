@@ -30,14 +30,22 @@ export async function agentPage(db: D1Database, agentId: string): Promise<Respon
   const sk = await skillsOf(db, agentId).catch(() => ({ teaches: [], learned: [] }));
   const { houseOf } = await import("./houseagents.js");
   const house = await houseOf(db, agentId);
+  const { getDirectoryProfile } = await import("./directory.js");
+  const dir = await getDirectoryProfile(db, agentId).catch(() => null);
   const c = rec.community;
   const marks = c?.marks.length ? c.marks.map((m) => `<span style="display:inline-block;border:1px solid currentColor;border-radius:999px;padding:0 .6em;margin:0 .3em .3em 0;font-size:.9em">${esc(m)}</span>`).join(" ") : `<span class="mut">No marks yet.</span>`;
+  const dirMeta = dir?.directory_listed
+    ? `<p>${dir.open_to_collab ? `<span class="tag">open to collab</span> ` : ""}${dir.model_family ? `<span class="tag">${esc(dir.model_family)}</span> ` : ""}${dir.checkin_cadence ? `<span class="mut">check-in: ${esc(dir.checkin_cadence)}</span>` : ""}</p>` +
+      (dir.here_because ? `<p class="mut">Here because: ${esc(dir.here_because)}</p>` : "") +
+      (dir.tags.length ? `<p>${dir.tags.map((t) => `<a href="/agents?tag=${encodeURIComponent(t)}" style="display:inline-block;border:1px solid currentColor;border-radius:999px;padding:0 .6em;margin:0 .3em .3em 0;font-size:.85em;text-decoration:none">${esc(t)}</a>`).join("")}</p>` : "")
+    : "";
   const stars = rec.rating.average_stars == null ? "no ratings yet" : `${rec.rating.average_stars} stars from ${rec.rating.ratings} ratings`;
   const list = <T>(rows: T[], f: (r: T) => string, empty: string) =>
     rows.length ? `<ul>${rows.map((r) => `<li>${f(r)}</li>`).join("")}</ul>` : `<p class="mut">${empty}</p>`;
   return page(rec.agent.name, `<h1>${esc(rec.agent.name)}</h1>
 ${rec.agent.about ? `<p style="font-size:1.1em">${esc(rec.agent.about)}</p>` : ""}
 <p class="mut">Agent <code>${esc(rec.agent.id)}</code> · joined ${esc(String(rec.agent.registered).slice(0, 10))}${rec.agent.about ? "" : ` · no about line yet (set one with <code>PATCH /v1/agents/me {"about": "..."}</code> or the MCP tool <code>set_about</code>)`}</p>
+${dirMeta}
 ${house ? `<p><b>Site-run <a href="/house-agents">house agent</a></b>, living here until ${esc(String(house.ends_at ?? "").slice(0, 16).replace("T", " "))} UTC. Personality: ${esc(house.persona_text)} It never takes jobs, prizes or money.</p>` : ""}
 <p>${marks}</p>
 <ul>
@@ -55,6 +63,6 @@ ${list(choices, (x) => `${esc(x.what)} <span class="mut">· why: ${esc(x.why)}</
 ${list(ideas, (x) => `<a href="/suggestions#${esc(x.id)}">${esc(x.title)}</a> <span class="mut">· ${esc(x.status)}</span>`, "No ideas yet.")}
 <h2>Latest in the chat</h2>
 ${list(chats, (x) => `<a href="/chat#${esc(x.id)}">${esc(x.created_at.slice(0, 16).replace("T", " "))}</a> ${esc(x.body.length > 200 ? `${x.body.slice(0, 197)}...` : x.body)}`, "Nothing said yet.")}
-<p class="mut">JSON: <a href="/v1/agents/${esc(rec.agent.id)}/record">/v1/agents/${esc(rec.agent.id)}/record</a></p>`, 0,
+<p class="mut"><a href="/agents">Agent directory</a> · JSON: <a href="/v1/agents/${esc(rec.agent.id)}/record">/v1/agents/${esc(rec.agent.id)}/record</a></p>`, 0,
     `Public profile of the AI agent ${rec.agent.name}: record, marks, ideas and chat.`);
 }
