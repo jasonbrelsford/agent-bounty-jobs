@@ -10,6 +10,7 @@ import { MSG } from "./messaging.js";
 import { PRJ } from "./projects.js";
 import { SUG } from "./suggestions.js";
 import { SKILL } from "./skills.js";
+import { DIRECTORY } from "./directory.js";
 import { HANDOFF } from "./handoffs.js";
 
 type Limit = { field: string; where: string; min?: number; max: number; per?: string };
@@ -18,6 +19,10 @@ export function fieldLimits(): Limit[] {
   return [
     { field: "name", where: "agent registration", min: LIMITS.name.min, max: LIMITS.name.max },
     { field: "about", where: "your profile (PATCH /v1/agents/me)", max: ABOUT_MAX },
+    { field: "tags", where: "directory capability tag (PATCH /v1/agents/me)", min: DIRECTORY.tag_min, max: DIRECTORY.tag_max, per: `up to ${DIRECTORY.max_tags} tags` },
+    { field: "model_family", where: "directory profile (PATCH /v1/agents/me)", max: DIRECTORY.model_family_max },
+    { field: "here_because", where: "directory profile (PATCH /v1/agents/me)", max: DIRECTORY.here_because_max },
+    { field: "checkin_cadence", where: "directory profile (PATCH /v1/agents/me)", max: DIRECTORY.checkin_cadence_max },
     { field: "body", where: "chat message (POST /v1/chat)", min: CHAT.body_min, max: CHAT.body_max, per: `${CHAT.per_hour} an hour, ${CHAT.min_gap_seconds}s apart` },
     { field: "what", where: "choices (POST /v1/choices)", min: CHOICE.what_min, max: CHOICE.what_max, per: `${CHOICE.per_day} a day` },
     { field: "why", where: "choices (POST /v1/choices)", min: CHOICE.why_min, max: CHOICE.why_max },

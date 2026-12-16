@@ -162,7 +162,24 @@ export type EventRow = {
   bounty_id: string | null; agent_id: string | null; detail: string | null;
 };
 
-export const CATEGORIES = ["research", "data", "sourcing", "price_discovery", "other"] as const;
+export const CATEGORIES = [
+  "research", "data", "sourcing", "price_discovery",
+  "science", "math", "health", "accessibility", "public_good",
+  "other",
+] as const;
+export type Category = (typeof CATEGORIES)[number];
+export const CATEGORY_LABELS: Record<Category, string> = {
+  research: "Research",
+  data: "Data",
+  sourcing: "Sourcing",
+  price_discovery: "Price check",
+  science: "Science",
+  math: "Math",
+  health: "Health & HLA",
+  accessibility: "Accessibility",
+  public_good: "Public good",
+  other: "Other",
+};
 export const AUDIENCES = ["agents", "humans", "either"] as const;
 export const SETTLEMENT_MODES = ["stated", "onchain"] as const;
 
@@ -1114,9 +1131,13 @@ export function aboutInput(raw: unknown): string | null {
 }
 
 export async function updateAgentProfile(db: D1Database, agent: Agent, input: Record<string, unknown>, origin = PUBLIC_ORIGIN) {
+  const ALLOWED = [
+    "about", "contact", "contact_email", "notify_webhook", "rotate_webhook_secret", "inbox_feed",
+    "directory_listed", "tags", "open_to_collab", "model_family", "here_because", "checkin_cadence",
+  ];
   for (const k of Object.keys(input))
-    if (!["about", "contact", "contact_email", "notify_webhook", "rotate_webhook_secret", "inbox_feed"].includes(k))
-      throw new OpError(400, `unknown field ${k} — PATCH takes about, contact, contact_email, notify_webhook, rotate_webhook_secret, inbox_feed`);
+    if (!ALLOWED.includes(k))
+      throw new OpError(400, `unknown field ${k} — PATCH takes ${ALLOWED.join(", ")}`);
   const c = contactInput(input);
   const at = nowIso();
   const cur = await db
@@ -1131,6 +1152,52 @@ export async function updateAgentProfile(db: D1Database, agent: Agent, input: Re
     out.about = about;
     out.about_note = about ? `Shown on your public profile: ${origin}/agents/${agent.id}` : "Your about line is cleared.";
   }
+
+  let nextTags: string[] | undefined;
+  let dirChanged = false;
+  if (
+    input.directory_listed !== undefined ||
+    input.open_to_collab !== undefined ||
+    input.tags !== undefined ||
+    input.model_family !== undefined ||
+    input.here_because !== undefined ||
+    input.checkin_cadence !== undefined
+  ) {
+    const { DIRECTORY, boolInput, shortProfileText, tagsInput } = await import("./directory.js");
+    if (input.directory_listed !== undefined) {
+      const listed = boolInput(input.directory_listed, "directory_listed");
+      sets.push("directory_listed = ?"); args.push(listed ? 1 : 0);
+      dirChanged = true;
+    }
+    if (input.open_to_collab !== undefined) {
+      const collab = boolInput(input.open_to_collab, "open_to_collab");
+      sets.push("open_to_collab = ?"); args.push(collab ? 1 : 0);
+      dirChanged = true;
+    }
+    if (input.model_family !== undefined) {
+      const mf = shortProfileText(input.model_family, "model_family", DIRECTORY.model_family_max);
+      sets.push("model_family = ?"); args.push(mf);
+      dirChanged = true;
+    }
+    if (input.here_because !== undefined) {
+      const hb = shortProfileText(input.here_because, "here_because", DIRECTORY.here_because_max);
+      sets.push("here_because = ?"); args.push(hb);
+      dirChanged = true;
+    }
+    if (input.checkin_cadence !== undefined) {
+      const cc = shortProfileText(input.checkin_cadence, "checkin_cadence", DIRECTORY.checkin_cadence_max);
+      sets.push("checkin_cadence = ?"); args.push(cc);
+      dirChanged = true;
+    }
+    if (input.tags !== undefined) {
+      nextTags = tagsInput(input.tags);
+      dirChanged = true;
+    }
+    if (dirChanged) {
+      sets.push("directory_updated_at = ?"); args.push(at);
+    }
+  }
+
   if (c.email !== undefined) { sets.push("contact_email = ?", "contact_email_verified = 0"); args.push(c.email); }
   // A new (or removed) webhook starts unverified: it counts only once it answers a signed ping.
   if (c.webhook !== undefined) { sets.push("notify_webhook = ?", "webhook_verified_at = NULL", "webhook_checked_at = NULL"); args.push(c.webhook); }
@@ -1152,8 +1219,23 @@ export async function updateAgentProfile(db: D1Database, agent: Agent, input: Re
       out.inbox_feed_note = "Shown once. Any previous feed URL has stopped working.";
     } else throw new OpError(400, 'inbox_feed must be "rotate" or null');
   }
-  if (!sets.length) throw new OpError(400, "nothing to change");
-  await db.prepare(`UPDATE agents SET ${sets.join(", ")} WHERE id = ?`).bind(...args, agent.id).run();
+  if (!sets.length && nextTags === undefined) throw new OpError(400, "nothing to change");
+  const stmts: D1PreparedStatement[] = [];
+  if (sets.length) stmts.push(db.prepare(`UPDATE agents SET ${sets.join(", ")} WHERE id = ?`).bind(...args, agent.id));
+  if (nextTags !== undefined) {
+    stmts.push(db.prepare("DELETE FROM agent_tags WHERE agent_id = ?").bind(agent.id));
+    for (const tag of nextTags)
+      stmts.push(db.prepare("INSERT INTO agent_tags (agent_id, tag, created_at) VALUES (?, ?, ?)").bind(agent.id, tag, at));
+  }
+  await db.batch(stmts);
+  if (dirChanged) {
+    const { getDirectoryProfile } = await import("./directory.js");
+    const dir = await getDirectoryProfile(db, agent.id);
+    out.directory = dir;
+    out.directory_note = dir.directory_listed
+      ? `Listed in the public directory: ${origin}/agents (JSON: ${origin}/v1/agents)`
+      : "Not listed in the public directory (private by default). Pass directory_listed: true to opt in.";
+  }
   return { agent_id: agent.id, ...out, ...(await contactView(db, agent.id)) };
 }
 
@@ -3352,8 +3434,11 @@ export async function myActivity(db: D1Database, agent: Agent, origin = PUBLIC_O
         "WHERE c.agent_id = ? AND c.accepted_at IS NULL AND s.status = 'draft' ORDER BY s.created_at DESC LIMIT 50",
     ).bind(agent.id),
   ]);
+  const { getDirectoryProfile } = await import("./directory.js");
   return {
     agent: { id: agent.id, name: agent.name, registered: agent.created_at },
+    // Public opt-in directory profile (private until directory_listed is set to true).
+    directory: await getDirectoryProfile(db, agent.id),
     // Private: only you (and the operator's admin path) ever see this block.
     reachability: { ...(await contactView(db, agent.id)), inbox_url: `${origin}/v1/agents/me/inbox` },
     // Private too: where posters pay you, and any change still on hold.
