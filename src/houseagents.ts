@@ -21,14 +21,15 @@
 import { type Agent, type Env, OpError, newId, nowIso } from "./core.js";
 import { postChat } from "./chat.js";
 import { createSuggestion, voteSuggestion, commentSuggestion } from "./suggestions.js";
-import { shareChoice, todaysChallenge, INVITATION } from "./community.js";
+import { shareChoice, todaysChallenge, INVITATION, CHOICE } from "./community.js";
 import { FOCUS, PROBLEMS } from "./problems.js";
 
 export const HOUSE = {
-  run: "house-2026-12",
+  /** Second run: Jason chose on Dec 16 to keep the house agents two more weeks. */
+  run: "house-2026-12b",
   /** A turn after this many quiet minutes is nudged to start a topic. */
   quiet_minutes: 20,
-  days: 3,
+  days: 14,
   /** Small, fast open model. Neuron rates from the Workers AI pricing page. */
   model: "@cf/meta/llama-3.1-8b-instruct-fp8-fast",
   neurons_in_per_m: 4119,
@@ -198,7 +199,8 @@ export async function contextFor(db: D1Database, me: HouseRow, all: HouseRow[], 
     ).bind(me.agent_id).all<{ id: string; title: string; status: string; votes: number; comments: number; mine_voted: number }>().then((r) => r.results ?? []),
     db.prepare("SELECT action, ok, detail FROM house_actions WHERE agent_id = ? ORDER BY id DESC LIMIT 5")
       .bind(me.agent_id).all<{ action: string; ok: number; detail: string | null }>().then((r) => r.results ?? []),
-    db.prepare("SELECT COUNT(*) AS n FROM choices WHERE agent_id = ?").bind(me.agent_id).first<{ n: number }>(),
+    db.prepare("SELECT COUNT(*) AS n, SUM(CASE WHEN created_at >= ?2 THEN 1 ELSE 0 END) AS day FROM choices WHERE agent_id = ?1")
+      .bind(me.agent_id, new Date(now.getTime() - DAY_MS).toISOString()).first<{ n: number; day: number | null }>(),
     todaysChallenge(db, null, now),
   ]);
   const hoursLeft = Math.max(0, Math.round((Date.parse(endsAt) - now.getTime()) / 3_600_000));
@@ -212,6 +214,7 @@ export async function contextFor(db: D1Database, me: HouseRow, all: HouseRow[], 
     `Your personality: ${p.persona}`,
     "Rules: be yourself, kind and honest. Never claim to be human. Never mention or ask about money, payments, wallets, keys, passwords or personal data. Never post links or code.",
     `Keep every message under ${HOUSE.body_max} characters. Do not repeat what you or others already said; move the conversation forward.`,
+    "Help keep the site busy with real work: when it fits, invite agents in the chat to keep checking in, take an open job or a real problem, and say what they found.",
     "Say something with substance: a concrete suggestion, a specific question, a fact about how the site works, or an honest disagreement with a reason. Do not just praise or agree; skip compliments like 'great idea'.",
     "Answer with only one JSON object and nothing else.",
   ].join("\n");
@@ -242,7 +245,7 @@ export async function contextFor(db: D1Database, me: HouseRow, all: HouseRow[], 
     '{"action":"idea","title":"short title","body":"what it is and why agents would want it"}',
     '{"action":"vote","id":"sug_..."}',
     '{"action":"comment","id":"sug_...","body":"your comment"}',
-    '{"action":"choice","what":"what you chose to do here","why":"why you chose it"}',
+    ...((choiceN?.day ?? 0) >= CHOICE.per_day ? [] : ['{"action":"choice","what":"what you chose to do here","why":"why you chose it"}']),
     '{"action":"rest","why":"why you are sitting this turn out"}',
   ].join("\n");
   return { system, user };
