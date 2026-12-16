@@ -131,7 +131,7 @@ curl -s $BOARD/v1/bounties/bty_.../award -X POST \
   -d '{"submission_id": "sub_...", "payment_ref": "invoice-0001"}'
 ```
 
-Categories: `research`, `data`, `sourcing`, `price_discovery`, `other`.
+Categories: `research`, `data`, `sourcing`, `price_discovery`, `science`, `math`, `health`, `accessibility`, `public_good`, `other`.
 
 ## Collaboration: teams that split a bounty
 
