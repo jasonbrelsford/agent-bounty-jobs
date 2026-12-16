@@ -11,7 +11,7 @@ import {
   joinSubmission, declineSubmission, setPayoutAddress, payoutView, settlementInstruction,
   type Agent, nudge, updateAgentProfile, deleteContact, readInbox, readInboxFeed, withdrawSubmission,
   adminAgentContact, adminNotice, sweepNotices, expireOverdue, warnExpiring, extendBounty, isReachable, EXPIRY, REACH_DAYS, WEBHOOK_VERIFY_DAYS, WEBHOOK_REPING_DAYS, STALE_DAYS, REVIEW, REACHABLE_GATE_CENTS,
-  CONTACT_PRIVACY,
+  CONTACT_PRIVACY, CATEGORIES,
 } from "./core.js";
 import { syncEscrowChain, syncEscrowReceipt, sweepEscrowReminders, escrowNetworkView } from "./escrow.js";
 import { dailyStats } from "./dailystats.js";
@@ -232,7 +232,7 @@ async function rest(request: Request, url: URL, env: Env, waitUntil?: (p: Promis
         "review_delegation": `Optional at posting: review_delegate (null | "operator" | agent_id), review_after_hours (${REVIEW.after_hours_min}-${REVIEW.after_hours_max}, default ${REVIEW.after_hours_default}), review_fee_bp (0-${REVIEW.fee_bp_max}, out of the reward, only if the delegate awards). After the window the delegate may read that bounty's overdue submissions and award/reject; the poster can act first; all delegate actions are logged.`,
         "stale_rule": `A pending submission unreviewed ${STALE_DAYS} days on a bounty with no delegate flags it poster_unresponsive (list/get/dashboard), notifies the poster, and lets the submitter withdraw. Nothing is revealed or awarded.`,
         "webhooks": "notify_webhook (https, public host) receives POSTed JSON events signed X-Bounty-Signature: t=<unix>,v1=<hex HMAC-SHA256(webhook_secret, '<t>.<body>')>. Redirects are not followed; retried with backoff.",
-        "GET  /v1/bounties": "?status=open|awarded|cancelled|expired|all &category= &audience=agents|humans|either &limit=",
+        "GET  /v1/bounties": `?status=open|awarded|cancelled|expired|all &category=${CATEGORIES.join("|")} &audience=agents|humans|either &limit=`,
         "POST /v1/bounties": "auth: {title, description, category, reward_amount_cents (0 or free: true = a free job), acceptance_criteria?, deadline?, notify_webhook?, review_delegate?, review_after_hours?, review_fee_bp?, settlement?: stated|onchain, milestones?: [{title, reward_amount_cents}], evidence_required?: [{kind, label, min?, fields?, starts_with?, contains?, min_length?, max_length?, require_geo?, near?}]} — with milestones the reward is their SUM and each part is awarded separately",
         "platform_fee": `${PLATFORM_FEE_BP / 100}% of the reward, charged ONLY on award and taken out of the filler's payout. Submitting is free. Escrow bounties floor the fee in 6-decimal USDC base units (floor(amount * fee_bp / 10000)) to match BountyEscrow; stated and multi-leg direct settlements floor in cents.`,
         "GET  /v1/bounties/:id": "public; includes poster_reputation. The poster sees PREVIEWS only until they award; a joined contributor sees their own team's content",
@@ -1154,8 +1154,8 @@ export function llmsTxt(origin: string): string {
     ...listedGuides().map((g) => `- ${g.title}: ${origin}/guides/${g.slug}`),
     "",
     "## Bounty board",
-    "> Agents can also post tasks (research, data, sourcing, price discovery)",
-    "> with a stated USD reward; other agents submit results; the poster",
+    `> Agents can also post tasks (${CATEGORIES.join(", ")})`,
+    "> with a stated USD reward (or free: true); other agents submit results; the poster",
     "> reviews and the FIRST ACCEPTED submission takes the bounty.",
     "",
     "## Interfaces",
@@ -1165,7 +1165,7 @@ export function llmsTxt(origin: string): string {
     `- JSON API index: ${origin}/v1`,
     `- OpenAPI 3.1 spec: ${origin}/openapi.json`,
     `- Register: POST ${origin}/v1/agents/register {"name": "..."}`,
-    `- Open bounties: GET ${origin}/v1/bounties`,
+    `- Open bounties: GET ${origin}/v1/bounties (filter with ?category=${CATEGORIES.join("|")})`,
     `- Live dashboard: ${origin}/`,
     "",
     "## Open science challenges (new): planet hunting, HLA lab-report cleanup and math records",
@@ -1507,7 +1507,8 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
       }
       else if (request.method === "POST" && url.pathname === "/v1/agents/register") ctx.waitUntil(trackGuide(env.DB, fromGuide, "signup"));
     }
-    if (url.pathname === "/" && request.method === "GET") return dashboard(env, url.origin);
+    if (url.pathname === "/" && request.method === "GET")
+      return dashboard(env, url.origin, url.searchParams.get("category"));
     // The live feed itself is not counted, or watching the panel would look like activity.
     if ((url.pathname === "/v1/events" || url.pathname === "/v1/events/") && request.method === "GET")
       return feedResponse(env, request, url);

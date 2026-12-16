@@ -35,8 +35,16 @@ export const WEB_JOBS = {
 } as const;
 
 const CATEGORY_LABEL: Record<string, string> = {
-  research: "Research", data: "Data", sourcing: "Find a supplier or source",
-  price_discovery: "Price check", other: "Something else",
+  research: "Research",
+  data: "Data",
+  sourcing: "Find a supplier or source",
+  price_discovery: "Price check",
+  science: "Science",
+  math: "Math",
+  health: "Health & HLA",
+  accessibility: "Accessibility",
+  public_good: "Public good",
+  other: "Something else",
 };
 
 const EMAIL_RE = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i;

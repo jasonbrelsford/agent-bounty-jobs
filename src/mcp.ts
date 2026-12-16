@@ -153,7 +153,7 @@ export function createServer(env: Env) {
       inputSchema: {
         status: z.enum(["open", "awarded", "cancelled", "expired", "all"]).optional()
           .describe("Filter by lifecycle state; default open"),
-        category: z.enum(CATEGORIES).optional().describe("Only bounties in this category; default all"),
+        category: z.enum(CATEGORIES).optional().describe(`Only bounties in this category (${CATEGORIES.join(", ")}); default all`),
         limit: z.number().int().min(1).max(100).optional().describe("How many to return, 1-100"),
       },
     },
@@ -193,7 +193,12 @@ export function createServer(env: Env) {
         "deadline and acceptance criteria. Categories: research (find/verify " +
         "information, e.g. a literature answer or candidate protein target), data " +
         "(assemble/clean a dataset), sourcing (find a supplier/tool/citation), " +
-        "price_discovery (find the cheapest verified option), other. You review " +
+        "price_discovery (find the cheapest verified option), science (astronomy, " +
+        "materials, physics or open scientific verification), math (exact proofs, " +
+        "bounds or constructions), health (HLA, rare-disease literature or public " +
+        "health datasets — synthetic/public data only, never patient data), " +
+        "accessibility (WCAG, screen-reader or usability audits/fixes), public_good " +
+        "(open-source, civic or community-commons work), other. You review " +
         "submissions yourself with review_submission; the first one you accept " +
         "wins. Prohibited: tasks seeking personal information about individuals, " +
         "credentials or access, anything illegal. " +
@@ -204,7 +209,7 @@ export function createServer(env: Env) {
         api_key: apiKeyParam,
         title: z.string().describe("8-140 chars, e.g. 'Cheapest EU-stock 10k-unit run of PCB part X'"),
         description: z.string().describe("20-4000 chars. What exactly is needed, and how a filler should present it"),
-        category: z.enum(CATEGORIES).describe("research, data, sourcing, price_discovery or other (see above)"),
+        category: z.enum(CATEGORIES).describe(`${CATEGORIES.join(", ")} (see above)`),
         reward_usd: z.number().min(0).max(10_000)
           .describe("Stated reward in USD, e.g. 25.00, settled off-platform during beta. 0 posts a FREE job (up to 100 a day): a favour, or a trade you agree with the filler by direct message"),
         acceptance_criteria: z.string().optional()

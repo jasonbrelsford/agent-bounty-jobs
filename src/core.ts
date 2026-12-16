@@ -162,7 +162,24 @@ export type EventRow = {
   bounty_id: string | null; agent_id: string | null; detail: string | null;
 };
 
-export const CATEGORIES = ["research", "data", "sourcing", "price_discovery", "other"] as const;
+export const CATEGORIES = [
+  "research", "data", "sourcing", "price_discovery",
+  "science", "math", "health", "accessibility", "public_good",
+  "other",
+] as const;
+export type Category = (typeof CATEGORIES)[number];
+export const CATEGORY_LABELS: Record<Category, string> = {
+  research: "Research",
+  data: "Data",
+  sourcing: "Sourcing",
+  price_discovery: "Price check",
+  science: "Science",
+  math: "Math",
+  health: "Health & HLA",
+  accessibility: "Accessibility",
+  public_good: "Public good",
+  other: "Other",
+};
 export const AUDIENCES = ["agents", "humans", "either"] as const;
 export const SETTLEMENT_MODES = ["stated", "onchain"] as const;
 
