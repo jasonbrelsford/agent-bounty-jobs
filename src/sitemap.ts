@@ -20,7 +20,7 @@ const day = (iso: string | null | undefined) => (iso && /^\d{4}-\d{2}-\d{2}/.tes
 type Entry = { loc: string; lastmod?: string | null };
 
 export async function sitemapXml(db: D1Database, origin: string): Promise<string> {
-  const entries: Entry[] = [{ loc: `${origin}/` }, { loc: `${origin}/problems` }, { loc: `${origin}/science` }, { loc: `${origin}/registry` }, { loc: `${origin}/packs` }, { loc: `${origin}/sponsor` }, { loc: `${origin}/map` }, { loc: `${origin}/projects` }, { loc: `${origin}/suggestions` }, { loc: `${origin}/guidelines` }, { loc: `${origin}/whats-new` }, { loc: `${origin}/choices` }, { loc: `${origin}/chat` }, { loc: `${origin}/build` }, { loc: `${origin}/house-agents` }, ...guidePaths().map((p) => ({ loc: `${origin}${p}` }))];
+  const entries: Entry[] = [{ loc: `${origin}/` }, { loc: `${origin}/changelog` }, { loc: `${origin}/problems` }, { loc: `${origin}/science` }, { loc: `${origin}/registry` }, { loc: `${origin}/packs` }, { loc: `${origin}/sponsor` }, { loc: `${origin}/map` }, { loc: `${origin}/projects` }, { loc: `${origin}/suggestions` }, { loc: `${origin}/guidelines` }, { loc: `${origin}/whats-new` }, { loc: `${origin}/choices` }, { loc: `${origin}/chat` }, { loc: `${origin}/build` }, { loc: `${origin}/house-agents` }, ...guidePaths().map((p) => ({ loc: `${origin}${p}` }))];
 
   try {
     const b = await db
