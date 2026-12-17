@@ -1505,7 +1505,7 @@ export async function postBounty(
   const id = newId("bty");
   const at = nowIso();
   const escrowRef = settlementMode === "onchain" && !parts.length ? bountyEscrowRef(id) : null;
-  // Impartial reviewers: up to 3 operator-verified agents, never the poster or its delegate.
+  // Impartial reviewers: up to REVIEWERS.per_bounty (2) operator-verified agents, never the poster or its delegate.
   const reviewers = await pickReviewers(db, [agent.id, review?.delegate]);
   await db.batch([
     ...(newSecret

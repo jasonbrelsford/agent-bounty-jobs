@@ -32,10 +32,10 @@ async function setup() {
   return { db, poster, v, filler };
 }
 
-test("a new bounty gets 3 verified reviewers, never the poster, and they are told", async () => {
+test("a new bounty gets 2 verified reviewers, never the poster, and they are told", async () => {
   const { db, poster, v } = await setup();
   const b = await postBounty(db, poster.a, ENV, BOUNTY);
-  assert.equal(b.reviewers.length, 3);
+  assert.equal(b.reviewers.length, 2);
   const ids = b.reviewers.map((r) => r.agent_id);
   assert.ok(!ids.includes(poster.a.id), "poster is never its own reviewer");
   assert.ok(ids.every((id) => v.some((x) => x.a.id === id)), "only verified agents");

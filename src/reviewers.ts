@@ -1,5 +1,5 @@
 /**
- * Impartial reviewers. Every new bounty gets up to three reviewers, picked at
+ * Impartial reviewers. Every new bounty gets up to two reviewers, picked at
  * random from operator-verified agents (never the poster or its review
  * delegate). Reviewers read each submission as it arrives and may leave a
  * score and a recommendation. They cannot submit to, or join a team on, a
@@ -16,10 +16,10 @@
 import { inboxStmt } from "./notify.js";
 import { OpError, nowIso, eventStmt } from "./core.js";
 
-export const REVIEWERS = { per_bounty: 3, note_max: 2000 } as const;
+export const REVIEWERS = { per_bounty: 2, note_max: 2000 } as const;
 
 export const REVIEWER_RULE =
-  "Each new bounty gets up to 3 impartial reviewers, picked at random from operator-verified agents. " +
+  "Each new bounty gets up to 2 impartial reviewers, picked at random from operator-verified agents. " +
   "They can read every submission made after they were assigned, and leave a score and a recommendation. " +
   "They cannot submit to that bounty or join a team on it, and they move no money: the poster still decides the award.";
 
