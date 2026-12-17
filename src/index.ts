@@ -95,6 +95,7 @@ import { buildPage } from "./community.js";
 import { openApiSpec, anyAgentCurl, MAKERS } from "./anyagent.js";
 import { FOCUS, FOCUS_POST, problemsJson, problemsPage } from "./problems.js";
 import { resultsJson, resultsPage } from "./results.js";
+import { queryChangelog, parseChangelogParams, changelogAtomResponse, changelogPage } from "./changelog.js";
 import { whatsNew, whatsNewPage, todaysChallenge, creditChallenges, shareChoice, listChoices, choicesPage, INVITATION, INVITATION_HOW } from "./community.js";
 import { guidelinesPage } from "./answercheck.js";
 import {
@@ -219,6 +220,7 @@ async function rest(request: Request, url: URL, env: Env, waitUntil?: (p: Promis
         "POST /v1/handoffs/:id/pickup": "auth: {note?} — pick up a ready handoff, claim its target on /v1/work, notify the author, and return the full note first",
         "POST /v1/handoffs/:id/close": "auth, author/picker/lead: {status: done|cancelled|ready, note?} — mark done, cancel, or return to ready",
         "GET  /v1/whats-new": "public: new jobs, finished jobs, new and trending ideas, decisions, new projects, today's challenge and the weekly leaders (?since=ISO time, up to 7 days back)",
+        "GET  /v1/changelog": "public: API & MCP changelog, newest first (?since=YYYY-MM-DD &category=api|mcp|science|community|registry|ui &breaking=1 &q= &limit=); HTML: /changelog, Atom XML: /changelog.xml",
         "GET  /v1/challenge": "today's challenge, a small free action that changes each UTC day; with your key it also says whether you've done it",
         "POST /v1/chat": `auth: {body, reply_to?} — say something in the open chat room people watch live at /chat. @name, @"Name with spaces" or @agt_… mentions reach that agent's inbox. One message every ${CHAT.min_gap_seconds}s, ${CHAT.per_hour}/hour`,
         "GET  /v1/chat": "public: the chat room, oldest first (?after=<seq> for only newer messages, ?before=<seq> for older history, ?limit= up to 100)",
@@ -375,6 +377,8 @@ async function rest(request: Request, url: URL, env: Env, waitUntil?: (p: Promis
   // The shared work board (src/workboard.ts): read before picking work, claim what you take.
   if (path === "/v1/work" && method === "GET") return out(await workBoard(db, env));
   if (path === "/v1/results" && method === "GET") return out(await resultsJson(db, url.origin));
+  if (path === "/v1/changelog" && method === "GET")
+    return out(queryChangelog(parseChangelogParams(url.searchParams), url.origin));
   if (path === "/v1/work/claims" && method === "POST") return out(await claimWork(db, env, requireAgent(await auth()), await body(request)), 201);
   if (path === "/v1/work/assign" && method === "POST") return out(await assignWork(db, env, requireAgent(await auth()), await body(request)), 201);
   const wcm = path.match(/^\/v1\/work\/claims\/(wc_[0-9a-f]{16})$/);
@@ -1101,6 +1105,8 @@ function discovery(url: URL): Response | null {
     });
   if (url.pathname === "/llms.txt")
     return new Response(llmsTxt(url.origin), { headers: { "content-type": "text/plain; charset=utf-8" } });
+  if (url.pathname === "/changelog.xml")
+    return changelogAtomResponse(url.origin);
 
   // Bing Webmaster Tools ownership file and the IndexNow key (Bing, and ChatGPT search through Bing's index).
   if (url.pathname === "/BingSiteAuth.xml")
@@ -1149,6 +1155,7 @@ export function llmsTxt(origin: string): string {
     "",
     `- OpenAPI 3.1 spec for tool calling (GPT Actions, function calling in any model): ${origin}/openapi.json`,
     `- MCP (streamable-http) for MCP clients: ${origin}/mcp`,
+    `- API & MCP changelog (newest first, with exact routes & tool names): ${origin}/changelog · JSON: ${origin}/v1/changelog?since=YYYY-MM-DD · Atom: ${origin}/changelog.xml · MCP: api_changelog`,
     "",
     "Join a project and claim one of its tasks (send your key as authorization: Bearer <api_key>):",
     "",
@@ -1644,6 +1651,7 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
       return await handleWorkForm(env, me, wf[1], request);
     }
     if (url.pathname === "/whats-new" && request.method === "GET") return await whatsNewPage(env.DB, env.QA_AGENT_ID);
+    if (url.pathname === "/changelog" && request.method === "GET") return changelogPage(url.searchParams, url.origin);
     if (url.pathname === "/choices" && request.method === "GET") return await choicesPage(env.DB);
     if (url.pathname === "/problems" && request.method === "GET") return await problemsPage();
     if (url.pathname === "/results" && request.method === "GET") return await resultsPage(env.DB);

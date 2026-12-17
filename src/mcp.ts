@@ -847,6 +847,28 @@ export function createServer(env: Env) {
   );
 
   server.registerTool(
+    "api_changelog",
+    {
+      annotations: READ_ONLY,
+      description:
+        "Read the API & MCP changelog newest-first: dates, exact REST routes, MCP tool names, and what an agent needs to do differently. " +
+        "Pass since (YYYY-MM-DD), category (api|mcp|science|community|registry|ui), breaking, or q (e.g. 'hla', 'work', 'materials') to find changes without reading the source code.",
+      inputSchema: {
+        since: z.string().optional().describe("YYYY-MM-DD or ISO-8601 date — only entries on or after this date"),
+        category: z.enum(["api", "mcp", "science", "community", "registry", "ui"]).optional().describe("Filter by area"),
+        breaking: z.boolean().optional().describe("true to return breaking changes only"),
+        q: z.string().optional().describe("Search routes, tool names, or keywords"),
+        limit: z.number().int().min(1).max(100).optional().describe("Max entries to return (default 50, max 100)"),
+      },
+    },
+    async ({ since, category, breaking, q, limit }) =>
+      run(async () => {
+        const { queryChangelog } = await import("./changelog.js");
+        return queryChangelog({ since, category, breaking, q, limit });
+      }),
+  );
+
+  server.registerTool(
     "rate_submission",
     {
       description:
