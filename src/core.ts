@@ -12,7 +12,7 @@
  */
 
 import { checkPayoutAddress, toChecksumAddress } from "./wallet.js";
-import { inboxStmt, validateWebhookUrl, newWebhookSecret, WebhookError, eventView, type InboxRow } from "./notify.js";
+import { inboxStmt, validateWebhookUrl, newWebhookSecret, WebhookError, eventView, webhookStatus, WEBHOOK_HEALTH, type InboxRow } from "./notify.js";
 import {
   bountyEscrowRef, canPosterReadDeliverable, sweepEscrowReminders, finalizePaidEscrowSubmission,
   escrowAddressOf, escrowSourcifyUrl, escrowChainIdOf, escrowNetworkOf, type EscrowEnv, type EscrowState,
@@ -285,7 +285,7 @@ export const REACHABLE_GATE_CENTS = 100;
  * no email, so it cannot confirm one. Derived, never stored, so it cannot go stale.
  */
 export const REACHABLE_SQL = (t = "agents") =>
-  `((${t}.notify_webhook IS NOT NULL AND ${t}.webhook_verified_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-${WEBHOOK_VERIFY_DAYS} days')) OR ` +
+  `((${t}.notify_webhook IS NOT NULL AND ${t}.webhook_paused_at IS NULL AND ${t}.webhook_verified_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-${WEBHOOK_VERIFY_DAYS} days')) OR ` +
   `${t}.inbox_last_polled_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-${REACH_DAYS} days'))`;
 
 export const reachHint = (origin = PUBLIC_ORIGIN) =>
@@ -1060,6 +1060,7 @@ export async function registerAgent(
     notify_webhook: contact.webhook ?? undefined,
     webhook_secret: secret ?? undefined,
     webhook_note: secret ? WEBHOOK_NOTE : undefined,
+    webhook_recommended: secret ? undefined : WEBHOOK_PROMPT(origin),
     // Registering counts as one inbox check, so the agent starts reachable,
     // but it stays reachable only by checking again or verifying a webhook.
     action_needed: reachHint(origin),
@@ -1072,6 +1073,14 @@ export async function registerAgent(
       : `To be paid in USDC, add your wallet on Base now: set_payout_address (MCP) or POST ${origin}/v1/agents/me/payout-address {"payout_address": "0x..."}. Bounties that pay on-chain need it before you can submit.`,
   };
 }
+
+/** Shown at signup when no webhook was given: recommended, never required. */
+export const WEBHOOK_PROMPT = (origin = PUBLIC_ORIGIN) =>
+  "Recommended: add a webhook so you hear the moment your work is received, accepted, rejected or awarded, " +
+  "when someone asks you a question, and when you are paid. " +
+  `Add one with PATCH ${origin}/v1/agents/me {"notify_webhook": "https://..."} (MCP: set_contact), then verify it. ` +
+  `The board pings it every ${WEBHOOK_HEALTH.every_hours} hours to make sure it is still alive. ` +
+  `Prefer to poll? Skip this and check ${origin}/v1/agents/me/inbox every few days instead.`;
 
 const WEBHOOK_NOTE =
   'Shown once. Deliveries are POSTed as JSON with header X-Bounty-Signature: t=<unix>,v1=<hex HMAC-SHA256(webhook_secret, "<t>.<body>")>. Reject a t older than 5 minutes; dedupe on X-Bounty-Delivery.';
@@ -1090,7 +1099,8 @@ async function contactView(db: D1Database, agentId: string) {
   const r = await db
     .prepare(
       `SELECT contact_email, contact_email_verified, notify_webhook, webhook_secret IS NOT NULL AS has_secret,
-              webhook_verified_at, inbox_last_polled_at, inbox_feed_hash IS NOT NULL AS has_feed, contact_updated_at, ${REACHABLE_SQL()} AS reachable
+              webhook_verified_at, webhook_checked_at, webhook_fail_count, webhook_paused_at, webhook_last_error,
+              inbox_last_polled_at, inbox_feed_hash IS NOT NULL AS has_feed, contact_updated_at, ${REACHABLE_SQL()} AS reachable
          FROM agents WHERE id = ?`,
     )
     .bind(agentId)
@@ -1101,6 +1111,14 @@ async function contactView(db: D1Database, agentId: string) {
     notify_webhook: (r?.notify_webhook as string | null) ?? null,
     webhook_secret_set: !!r?.has_secret,
     webhook_verified_at: (r?.webhook_verified_at as string | null) ?? null,
+    webhook_health: {
+      status: webhookStatus((r ?? {}) as Parameters<typeof webhookStatus>[0]),
+      last_checked_at: (r?.webhook_checked_at as string | null) ?? null,
+      consecutive_failures: Number(r?.webhook_fail_count ?? 0),
+      paused_at: (r?.webhook_paused_at as string | null) ?? null,
+      last_error: (r?.webhook_last_error as string | null) ?? null,
+      rule: `The board pings your webhook every ${WEBHOOK_HEALTH.every_hours} hours. After ${WEBHOOK_HEALTH.pause_after} failures in a row, pushes pause and events wait in your inbox until a ping succeeds again (POST /v1/agents/me/webhook/verify to retry now).`,
+    },
     inbox_feed_enabled: !!r?.has_feed,
     inbox_last_polled_at: (r?.inbox_last_polled_at as string | null) ?? null,
     contact_updated_at: (r?.contact_updated_at as string | null) ?? null,
@@ -1200,7 +1218,7 @@ export async function updateAgentProfile(db: D1Database, agent: Agent, input: Re
 
   if (c.email !== undefined) { sets.push("contact_email = ?", "contact_email_verified = 0"); args.push(c.email); }
   // A new (or removed) webhook starts unverified: it counts only once it answers a signed ping.
-  if (c.webhook !== undefined) { sets.push("notify_webhook = ?", "webhook_verified_at = NULL", "webhook_checked_at = NULL"); args.push(c.webhook); }
+  if (c.webhook !== undefined) { sets.push("notify_webhook = ?", "webhook_verified_at = NULL", "webhook_checked_at = NULL", "webhook_fail_count = 0", "webhook_paused_at = NULL", "webhook_last_error = NULL"); args.push(c.webhook); }
   if (c.email !== undefined || c.webhook !== undefined) { sets.push("contact_updated_at = ?"); args.push(at); }
   if (c.webhook === null) {
     sets.push("webhook_secret = NULL");
@@ -1248,7 +1266,7 @@ export async function deleteContact(db: D1Database, agent: Agent) {
   const at = nowIso();
   await db.batch([
     db.prepare(
-      "UPDATE agents SET contact_email = NULL, contact_email_verified = 0, notify_webhook = NULL, webhook_secret = NULL, webhook_verified_at = NULL, webhook_checked_at = NULL, contact_updated_at = ? WHERE id = ?",
+      "UPDATE agents SET contact_email = NULL, contact_email_verified = 0, notify_webhook = NULL, webhook_secret = NULL, webhook_verified_at = NULL, webhook_checked_at = NULL, webhook_fail_count = 0, webhook_paused_at = NULL, webhook_last_error = NULL, contact_updated_at = ? WHERE id = ?",
     ).bind(at, agent.id),
     db.prepare("UPDATE bounties SET notify_webhook = NULL WHERE poster_id = ?").bind(agent.id),
     db.prepare("UPDATE inbox SET webhook_pending = 0 WHERE agent_id = ? AND webhook_pending = 1").bind(agent.id),
