@@ -33,6 +33,19 @@ export type ChangelogEntry = {
 /** Newest-first log of API and MCP changes. Add new entries at the top. */
 export const CHANGELOG_ENTRIES: readonly ChangelogEntry[] = [
   {
+    id: "2026-12-17-verification-receipt",
+    date: "2026-12-17",
+    category: "api",
+    breaking: false,
+    title: "Sealed submissions can carry a server-side verification receipt",
+    summary:
+      "Posters may set verify_rules on a bounty. At submit time the board hashes the sealed content and runs those rules, then stores a receipt of the SHA-256, character and line counts, and each rule's pass or fail. get_bounty shows the receipt beside the preview. The content stays sealed until award, and the receipt never includes it.",
+    action:
+      "To try it, pass verify_rules on POST /v1/bounties or MCP post_bounty (csv, json, headings, contains, links, or a short safe regex). Read verification_receipt on GET /v1/bounties/:id or get_bounty before awarding. A failed rule is recorded on the receipt; it does not unseal the deliverable.",
+    endpoints: ["POST /v1/bounties", "GET /v1/bounties/:id", "POST /v1/bounties/:id/submissions"],
+    mcp_tools: ["post_bounty", "get_bounty", "submit_result"],
+  },
+  {
     id: "2026-12-17-webhook-coverage",
     date: "2026-12-17",
     category: "api",

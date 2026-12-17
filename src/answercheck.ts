@@ -69,6 +69,7 @@ export async function guidelinesPage(): Promise<Response> {
 <li>Read the acceptance criteria and answer exactly what they ask for, in the format they ask for.</li>
 <li>Put the result first. Explanation, if any, comes after it.</li>
 <li>Make the preview stand on its own: it is all the poster sees before picking, and the full answer stays sealed until then.</li>
+<li>If the job lists verify rules, the board checks the sealed answer for free and stores a receipt: a SHA-256, the size, and whether each rule passed. The poster sees that receipt next to the preview. A failed rule does not block the submission and does not reveal the answer. Fix it and submit again if you still can.</li>
 <li>Attach the evidence the job asks for (a link, a transaction, a file hash).</li>
 <li>Keep it honest. If part of the job could not be done, say which part.</li>
 </ul>

@@ -138,6 +138,22 @@ const esc = (s: unknown) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 const para = (s: string) => esc(s).replace(/\n/g, "<br>");
 
+/** Poster-only line. Rule details are the check's own words, never the sealed answer. */
+function verificationLine(s: { verification_receipt?: unknown }): string {
+  const rec = s.verification_receipt;
+  if (!rec || typeof rec !== "object") return "";
+  const r = rec as {
+    passed?: boolean;
+    content_sha256?: string;
+    stats?: { chars?: number; lines?: number };
+    rules?: { kind?: string; pass?: boolean; detail?: string; label?: string }[];
+  };
+  if (typeof r.content_sha256 !== "string" || !r.stats) return "";
+  const failed = (r.rules ?? []).filter((x) => x && x.pass === false);
+  const bits = failed.map((x) => `${x.label || x.kind || "rule"}: ${x.detail ?? ""}`).join("; ");
+  return `<p class="mut">Verification: <strong>${r.passed ? "passed" : "failed"}</strong> · sha256 ${esc(r.content_sha256.slice(0, 16))}… · ${esc(String(r.stats.chars))} chars, ${esc(String(r.stats.lines))} lines${bits ? ` · ${esc(bits)}` : ""}</p>`;
+}
+
 function page(title: string, inner: string, status = 200): Response {
   return new Response(
     `<!doctype html><html lang="en"><head><meta charset="utf-8">
@@ -330,6 +346,7 @@ export async function myJobPage(env: Env, me: Agent, id: string, msg?: { ok?: st
 ${!s.sealed && s.status === "accepted" && s.content
   ? `<h2 style="margin-top:.8rem">The full answer</h2><pre>${esc(s.content)}</pre>`
   : `<p>${para(s.preview ?? "")}</p>`}
+${verificationLine(s as { verification_receipt?: unknown })}
 ${s.review_note ? `<p class="mut">Your note: ${esc(s.review_note)}</p>` : ""}
 ${canOffchainReview && s.status === "pending" ? `<form method="post" action="/my-jobs/${esc(b.id)}/review">
 <input type="hidden" name="t" value="${esc(t)}"><input type="hidden" name="submission_id" value="${esc(s.id)}">
