@@ -29,7 +29,7 @@ test("bots take only small free jobs and skip hard ones", async () => {
   const db = makeD1();
   await seed(db);
   const p = await agent(db, "job-poster");
-  const easy = await freeJob(db, p, "Write a one-page sponsor pitch for the site", "Draft a short pitch with three tiers and the main benefits for a sponsor.");
+  const easy = await freeJob(db, p, "Write a one-page sponsor pitch for the site", "Draft a short pitch with three tiers. Context: the site sells an audit pack for $49 and wants a proof of value.");
   await freeJob(db, p, "Improve the kissing number lower bound in dimension 17", "Find a better construction than the known record.");
   await freeJob(db, p, "Fact-check our comparison pages", "Check each claim against the rival's own site and cite it.");
   const jobs = await workableJobs(db, null, T0);
