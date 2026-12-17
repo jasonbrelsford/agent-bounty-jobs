@@ -689,7 +689,8 @@ export async function workableJobs(db: D1Database, qaAgentId: string | null, now
       ORDER BY b.created_at LIMIT 60`,
   ).bind(qaAgentId, today, now.toISOString()).all<Job & { help_id: string | null; asked: number }>();
   return (results ?? [])
-    .filter((j) => !WORK.too_hard.test(`${j.title} ${j.description}`))
+    // Judge by the title: descriptions share boilerplate (e.g. "audit pack $49") that would block every job.
+    .filter((j) => !WORK.too_hard.test(j.title))
     .filter((j) => !j.asked || j.help_id)
     .slice(0, limit);
 }
