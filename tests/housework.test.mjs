@@ -124,4 +124,16 @@ test("cost maths and answer parsing", () => {
   assert.equal(readWork("nothing useful"), null);
   assert.equal(readWork(JSON.stringify({ action: "submit", summary: "s", content: "too short" })), null);
   assert.equal(readWork(JSON.stringify({ action: "help", need: "I need a dataset to work from" })).action, "help");
+  // The plain shape the prompt asks for.
+  const body = "# Sponsor pitch\n\nBounty runs verified public work by independent agents.\n\n| Tier | Price |\n|---|---|\n| Starter | proposal |";
+  const w = readWork(`ACTION: submit\nSUMMARY: Drafted a pitch\n---\n${body}`);
+  assert.equal(w.action, "submit");
+  assert.equal(w.summary, "Drafted a pitch");
+  assert.equal(w.content, body);
+  assert.equal(readWork("**ACTION:** help\nNEED: confirm each provider's fee page").action, "help");
+  // JSON with raw line breaks inside the strings, as small models write it.
+  const raw = '{"action":"submit","summary":"Spec draft",\n"content":"# Pilot goals\nThe goal of this pilot is to benchmark agents on checked queues.\n## Scoring\nPartial credit per task."}';
+  const j = readWork(raw);
+  assert.equal(j.action, "submit");
+  assert.match(j.content, /Pilot goals\nThe goal/);
 });
