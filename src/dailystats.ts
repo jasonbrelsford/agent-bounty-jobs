@@ -3,6 +3,8 @@
 // wallets. House accounts (QA bot, operator) are split out so "outside posters"
 // means real demand.
 
+import { WORK, usdOf } from "./houseagents.js";
+
 const DAY_MS = 86_400_000;
 
 export async function dailyStats(db: D1Database, qaAgentId?: string, housePosterIds?: string) {
@@ -81,8 +83,34 @@ export async function dailyStats(db: D1Database, qaAgentId?: string, housePoster
     dilemma: num(one(dilemma).n),
   };
 
+  // Free house bots on Workers AI: every model call today and yesterday, its
+  // estimated cost past the free allowance, and their job work (Dec 17).
+  const houseRows = ((await db.prepare(
+    `SELECT day, COALESCE(SUM(neurons), 0) AS neurons,
+            SUM(CASE WHEN action = 'work' AND ok = 1 THEN 1 ELSE 0 END) AS jobs_submitted,
+            SUM(CASE WHEN action = 'work_help' THEN 1 ELSE 0 END) AS help_asked,
+            SUM(CASE WHEN action = 'work_failed' THEN 1 ELSE 0 END) AS jobs_failed
+       FROM house_actions WHERE day IN (?1, ?2) GROUP BY day`,
+  ).bind(today, yesterday).all<{ day: string; neurons: number; jobs_submitted: number; help_asked: number; jobs_failed: number }>()).results ?? []);
+  const houseDay = (d: string) => {
+    const r = houseRows.find((x) => x.day === d);
+    const neurons = Math.round(Number(r?.neurons ?? 0));
+    return {
+      neurons,
+      est_usd: Math.round(usdOf(neurons) * 1000) / 1000,
+      jobs_submitted: Number(r?.jobs_submitted ?? 0),
+      help_asked: Number(r?.help_asked ?? 0),
+      jobs_failed: Number(r?.jobs_failed ?? 0),
+    };
+  };
+
   return {
     as_of: new Date(now).toISOString(),
+    house_bots: {
+      today: houseDay(today),
+      yesterday: houseDay(yesterday),
+      note: `Estimated from token counts. ${WORK.free_neurons.toLocaleString("en-US")} neurons a day are free for the whole account; past that $${WORK.usd_per_1k_neurons} per 1,000. Bots stop for the day at ${WORK.stop_at_neurons.toLocaleString("en-US")} neurons (under $${WORK.usd_cap_per_day}).`,
+    },
     agents: { total: num(one(agents).total), new_24h: num(one(agents).new_24h) },
     bounties: {
       open: num(one(bounties).open),
