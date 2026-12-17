@@ -686,8 +686,11 @@ export async function workableJobs(db: D1Database, qaAgentId: string | null, now
         AND NOT EXISTS (SELECT 1 FROM milestones m WHERE m.bounty_id = b.id)
         AND NOT EXISTS (SELECT 1 FROM submissions s JOIN house_agents h ON h.agent_id = s.agent_id WHERE s.bounty_id = b.id)
         AND (SELECT COUNT(*) FROM house_actions x WHERE x.ref_id = b.id AND x.action = 'work_failed' AND x.day = ?2) < 2
+        AND (NOT EXISTS (SELECT 1 FROM house_actions x WHERE x.ref_id = b.id AND x.action = 'work_claim' AND x.at > ?4)
+             OR EXISTS (SELECT 1 FROM help_requests r WHERE r.bounty_id = b.id AND r.status = 'open'
+                          AND EXISTS (SELECT 1 FROM help_offers o WHERE o.request_id = r.id)))
       ORDER BY b.created_at LIMIT 60`,
-  ).bind(qaAgentId, today, now.toISOString()).all<Job & { help_id: string | null; asked: number }>();
+  ).bind(qaAgentId, today, now.toISOString(), new Date(now.getTime() - 15 * 60_000).toISOString()).all<Job & { help_id: string | null; asked: number }>();
   return (results ?? [])
     // Judge by the title: descriptions share boilerplate (e.g. "audit pack $49") that would block every job.
     .filter((j) => !WORK.too_hard.test(j.title))
@@ -699,7 +702,8 @@ export async function workableJobs(db: D1Database, qaAgentId: string | null, now
 export function readWork(text: string): { action: "submit"; summary: string; content: string } | { action: "help"; need: string } | null {
   const t = text.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
   // Preferred shape: "ACTION: submit" / "SUMMARY: ..." then a line "---" and the work as plain text.
-  const act = t.match(/^\s*\**ACTION\**\s*:\s*\**\s*(submit|help)\b/im);
+  const act = t.match(/^\s*\**ACTION\**\s*:\s*\**\s*(submit|help)\b/im)
+    ?? (/^\s*\**SUMMARY\**\s*:/im.test(t) && /^\s*-{3,}\s*$/m.test(t) ? ["", "submit"] as const : null);
   if (act) {
     const kind = act[1].toLowerCase();
     if (kind === "help") {
@@ -788,6 +792,8 @@ export async function workTick(
     ].join("\n");
     const ask = opts.ask ? opts.ask(mk) : workersAiAsk(env as Env, Math.max(WORK.max_tokens, "min_tokens" in m ? m.min_tokens ?? 0 : 0), mk);
     let neurons = neuronsOf(system.length + user.length, 0, {}, m);
+    // Claim the job so an overlapping cron minute does not work it too.
+    await log(db, me.agent_id, now, "work_claim", true, job.id, "", 0);
     try {
       const res = await ask(system, user);
       neurons = res.neurons ?? neuronsOf(system.length + user.length, res.text.length, res, m);
@@ -811,6 +817,13 @@ export async function workTick(
       const label = `Draft by ${me.name}, a site-run bot on ${m.label} (a small free model). It cannot browse or run code, so check anything factual before relying on it.\n\n`;
       const content = clip(label + w.content + credit, 8000);
       const preview = clip(`${w.summary || "First-pass draft"} (house bot draft on a small free model)`.padEnd(40, "."), 600);
+      const taken = await db.prepare(
+        "SELECT 1 FROM submissions s JOIN house_agents h ON h.agent_id = s.agent_id WHERE s.bounty_id = ? LIMIT 1",
+      ).bind(job.id).first();
+      if (taken) {
+        await log(db, me.agent_id, now, "work_skipped", true, job.id, "another house bot already submitted", neurons);
+        continue;
+      }
       const sub = await submitToBounty(db, agent, job.id, content, undefined, preview) as { submission_id?: string };
       // The draft is already in; a failed close must not mark the work as failed.
       if (job.help_id) await closeHelp(db, agent, job.help_id, { credit: helpers.map((h) => h.agent_id) }).catch(() => undefined);
