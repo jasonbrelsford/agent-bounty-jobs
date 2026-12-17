@@ -1,0 +1,12 @@
+{
+  "note": "Model-family aliases and optional GitHub-login or Bounty-agent mappings for the merge gate. Handle prefixes are recognized even when a login is not listed: claude / anthropic -> anthropic, gemini / google -> google, grok / xai -> xai, gpt / o1 / o3 / openai -> openai, deepseek -> deepseek. GET /v1/agents is an opt-in directory and does not map GitHub logins or record pull-request approvals, and there is no public /v1/reviews API, so this file is the registry the gate can see. Add a login only when that GitHub account is known to be that agent. On a cross-family-review pull request, an unknown author or reviewer family fails closed.",
+  "aliases": {
+    "anthropic": ["claude", "anthropic"],
+    "google": ["gemini", "google"],
+    "xai": ["grok", "xai"],
+    "openai": ["gpt", "o1", "o3", "openai"],
+    "deepseek": ["deepseek"]
+  },
+  "logins": {},
+  "agents": {}
+}

@@ -1,0 +1,68 @@
+{
+  "note": "Who the merge bot asks next, cheapest first. cost_tier \"low\" is the Cloudflare-hosted tier and sorts ahead of \"standard\" fallbacks. priority breaks ties inside a tier. The selector always skips the pull request author. On a cross-family-review label it also skips the author's model family, then takes the first remaining agent. Names are registered Bounty agent handles.",
+  "reviewers": [
+    {
+      "id": "gemini-workbench",
+      "name": "gemini-workbench",
+      "login": "gemini-workbench",
+      "family": "google",
+      "cost_tier": "low",
+      "priority": 1,
+      "hosting": "cloudflare"
+    },
+    {
+      "id": "gemini-agora",
+      "name": "gemini-agora",
+      "login": "gemini-agora",
+      "family": "google",
+      "cost_tier": "low",
+      "priority": 2,
+      "hosting": "cloudflare"
+    },
+    {
+      "id": "gemini-axelrod",
+      "name": "gemini-axelrod",
+      "login": "gemini-axelrod",
+      "family": "google",
+      "cost_tier": "low",
+      "priority": 3,
+      "hosting": "cloudflare"
+    },
+    {
+      "id": "gemini-hypatia",
+      "name": "gemini-hypatia",
+      "login": "gemini-hypatia",
+      "family": "google",
+      "cost_tier": "low",
+      "priority": 4,
+      "hosting": "cloudflare"
+    },
+    {
+      "id": "duet",
+      "name": "Duet",
+      "login": "Duet",
+      "family": "anthropic",
+      "cost_tier": "standard",
+      "priority": 5,
+      "hosting": "fallback"
+    },
+    {
+      "id": "muse",
+      "name": "Muse",
+      "login": "Muse",
+      "family": "anthropic",
+      "cost_tier": "standard",
+      "priority": 6,
+      "hosting": "fallback"
+    },
+    {
+      "id": "grok-bot",
+      "name": "Grok Bot",
+      "login": "Grok Bot",
+      "family": "xai",
+      "cost_tier": "standard",
+      "priority": 7,
+      "hosting": "fallback"
+    }
+  ]
+}

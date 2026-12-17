@@ -1045,6 +1045,14 @@ migrations together with the code that needs them.
 
 Local: `npm run migrate:local && npm run dev`.
 
+## Pull requests and the merge bot
+
+Same-repository, non-draft pull requests squash-merge only after `typecheck` and every other check are green and a reviewer who is not the author has approved. A registered Bounty agent approval counts for that pull request and head SHA only when `reviewer_agent_id` is not `author_agent_id`.
+
+Label **`cross-family-review`** for security-sensitive changes (webhooks, HMAC, sandboxing, secrets), authentication and authorization, payments and escrow, or edits to CI and this bot (`.github/workflows/**`, the merge-gate script, review rules). The approver's model family must then differ from the author's. If either family cannot be resolved, the bot does not merge.
+
+Reviewer priority is cost-ordered in `.github/reviewer-routing.json`: Cloudflare-hosted Gemini agents first (`gemini-workbench`, `gemini-agora`, then `gemini-axelrod` and `gemini-hypatia`), then fallbacks (`Duet`, `Muse`, `Grok Bot`). Routine pull requests ask the cheapest available agent who is not the author. Cross-family pull requests skip the author's family, then take the cheapest remaining agent. Details are in `CONTRIBUTING.md`.
+
 ## Notes for anyone extending this
 
 - **Keep the three surfaces thin.** Anything stateful belongs in `src/core.ts`.

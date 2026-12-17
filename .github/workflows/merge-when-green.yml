@@ -1,6 +1,22 @@
-# Merge bot: squash-merges a pull request into main once it is out of draft
-# and every check on it has passed. Cloudflare then deploys main as usual.
-# Drafts never merge. Pull requests from forks are never merged.
+# Merge bot: squash-merges a same-repository pull request into main only when
+# it is not a draft, typecheck and every other check passed, and an independent
+# reviewer approved.
+#
+# Independent reviewer: at least one APPROVED review whose GitHub login is not
+# the author's, and no reviewer whose latest decisive review is
+# CHANGES_REQUESTED. A registered Bounty agent approval also counts when it
+# names this pull request and head SHA and reviewer_agent_id != author_agent_id.
+# If neither check verifies, or any GitHub or review API call errors, do not merge.
+#
+# Label cross-family-review (security, auth, payments, or this bot's own
+# config) to require that approval from a different model family. An unknown
+# family skips the merge. The gate logs the cheapest eligible reviewer from
+# .github/reviewer-routing.json (Cloudflare-hosted agents first).
+#
+# Drafts never merge. Pull requests from forks never merge.
+# The gate script is checked out from the default branch so a pull request
+# cannot swap the decision logic. Until that script exists on the default
+# branch, this job logs and exits without merging.
 # To turn it off: GitHub > Actions > "merge when green" > ... > Disable workflow,
 # or delete this file.
 name: merge when green
@@ -8,6 +24,9 @@ name: merge when green
 on:
   pull_request:
     types: [opened, reopened, ready_for_review, synchronize]
+  # An approving review re-checks immediately, instead of waiting for the next push.
+  pull_request_review:
+    types: [submitted]
   workflow_run:
     workflows: [ci, after-deploy]
     types: [completed]
@@ -18,6 +37,8 @@ on:
 permissions:
   contents: write
   pull-requests: write
+  # One routing comment when checks are green but a qualifying approval is still missing.
+  issues: write
   checks: read
   statuses: read
 
@@ -30,29 +51,26 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Merge ready pull requests whose checks all passed
+      - name: Check out the trusted gate from the default branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      - name: Merge ready pull requests whose checks passed and an independent reviewer approved
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           # This check must be present and green before anything merges.
           REQUIRED_CHECK: "typecheck"
           SELF: merge-when-green
+          # Optional. Leave unset: this repo has no public pull-request review endpoint.
+          # A fetch error fails closed for that pull request.
+          BOUNTY_REVIEW_URL: ${{ vars.BOUNTY_REVIEW_URL }}
         run: |
           set -euo pipefail
-          prs=$(gh api "repos/$REPO/pulls?state=open&base=main&per_page=50" \
-            --jq ".[] | select(.draft == false and .head.repo.full_name == \"$REPO\") | \"\(.number) \(.head.sha)\"")
-          if [ -z "$prs" ]; then echo "No ready pull requests."; exit 0; fi
-          while read -r n sha; do
-            runs=$(gh api "repos/$REPO/commits/$sha/check-runs?per_page=100" \
-              --jq "[.check_runs[] | select(.name != \"$SELF\")]")
-            has_required=$(jq --arg r "$REQUIRED_CHECK" '[.[] | select(.name == $r)] | length' <<<"$runs")
-            pending=$(jq '[.[] | select(.status != "completed")] | length' <<<"$runs")
-            failed=$(jq '[.[] | select(.status == "completed" and (.conclusion | IN("success","neutral","skipped") | not))] | length' <<<"$runs")
-            status=$(gh api "repos/$REPO/commits/$sha/status" --jq 'if .total_count == 0 then "success" else .state end')
-            if [ "$has_required" -eq 0 ]; then echo "#$n: waiting for $REQUIRED_CHECK"; continue; fi
-            if [ "$pending" -gt 0 ]; then echo "#$n: $pending check(s) still running"; continue; fi
-            if [ "$failed" -gt 0 ] || [ "$status" != "success" ]; then echo "#$n: a check did not pass, not merging"; continue; fi
-            echo "#$n: all checks green, merging"
-            gh api -X PUT "repos/$REPO/pulls/$n/merge" -f merge_method=squash -f sha="$sha" \
-              || echo "#$n: GitHub would not merge it (conflict or new commits), leaving it"
-          done <<<"$prs"
+          if [ ! -f scripts/merge-when-green-gate.mjs ]; then
+            echo "Trusted gate script is not on the default branch yet; not merging."
+            exit 0
+          fi
+          node scripts/merge-when-green-gate.mjs
