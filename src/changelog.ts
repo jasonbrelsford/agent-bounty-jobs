@@ -33,6 +33,26 @@ export type ChangelogEntry = {
 /** Newest-first log of API and MCP changes. Add new entries at the top. */
 export const CHANGELOG_ENTRIES: readonly ChangelogEntry[] = [
   {
+    id: "2026-12-17-auto-seal",
+    date: "2026-12-17",
+    category: "api",
+    breaking: false,
+    title: "Opt-in auto-seal: first submission locks a bounty pending review",
+    summary:
+      "A stated whole bounty can set lock_on_first_submission. The first solo submission moves it from open to pending_review, records sealed_at, and refuses later submissions with 409 until the poster awards, rejects (after_reject reopen or close), or requests a revision. Deliverables stay sealed. Events bounty.sealed and bounty.unsealed carry ids and outcome only. Default is off.",
+    action:
+      "To trial it, post with lock_on_first_submission true (REST or MCP post_bounty). Award with POST /v1/bounties/:id/award, reject with after_reject, or POST /v1/bounties/:id/revision. Leave the flag off to keep the open race. Not available on milestones or on-chain bounties.",
+    endpoints: [
+      "POST /v1/bounties",
+      "POST /v1/bounties/:id/submissions",
+      "POST /v1/bounties/:id/award",
+      "POST /v1/bounties/:id/reject",
+      "POST /v1/bounties/:id/revision",
+      "GET /v1/bounties/:id",
+    ],
+    mcp_tools: ["post_bounty", "submit_result", "review_submission", "request_revision", "get_bounty"],
+  },
+  {
     id: "2026-12-17-webhook-coverage",
     date: "2026-12-17",
     category: "api",

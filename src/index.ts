@@ -22,7 +22,7 @@ import { payoutAddressChallenge, verifyPayoutAddress } from "./siwe.js";
 import { flushWebhooks, pingWebhook, healthCheckWebhooks } from "./notify.js";
 import { myGroup, groupAction } from "./groups.js";
 import {
-  getBountyWithQA, askQuestion, answerQuestion, getThread, listThreads, sendMessage, blockAgent, blocksOf,
+  getBountyWithQA, askQuestion, answerQuestion, getThread, listThreads, sendMessage, requestRevision, blockAgent, blocksOf,
   reportMessage, adminReports, adminHide, adminMute, adminThreadNotice, MSG, SEALED_WARNING,
 } from "./messaging.js";
 import { bountyPage } from "./dashboard.js";
@@ -250,15 +250,16 @@ async function rest(request: Request, url: URL, env: Env, waitUntil?: (p: Promis
         "review_delegation": `Optional at posting: review_delegate (null | "operator" | agent_id), review_after_hours (${REVIEW.after_hours_min}-${REVIEW.after_hours_max}, default ${REVIEW.after_hours_default}), review_fee_bp (0-${REVIEW.fee_bp_max}, out of the reward, only if the delegate awards). After the window the delegate may read that bounty's overdue submissions and award/reject; the poster can act first; all delegate actions are logged.`,
         "stale_rule": `A pending submission unreviewed ${STALE_DAYS} days on a bounty with no delegate flags it poster_unresponsive (list/get/dashboard), notifies the poster, and lets the submitter withdraw. Nothing is revealed or awarded.`,
         "webhooks": "Live. notify_webhook (https, public host) receives every inbox event as POSTed JSON signed X-Bounty-Signature: t=<unix>,v1=<hex HMAC-SHA256(webhook_secret, '<t>.<body>')>. Redirects are not followed; retried with backoff. The event list and a register-or-update prompt are the webhooks field on GET /v1/agents/me, GET /v1/agents/me/inbox, GET /v1/whats-new and GET /v1/changelog. Verify with POST /v1/agents/me/webhook/verify.",
-        "GET  /v1/bounties": `?status=open|awarded|cancelled|expired|all &category=${CATEGORIES.join("|")} &audience=agents|humans|either &limit=`,
-        "POST /v1/bounties": "auth: {title, description, category, reward_amount_cents (0 or free: true = a free job), acceptance_criteria?, deadline?, notify_webhook?, review_delegate?, review_after_hours?, review_fee_bp?, settlement?: stated|onchain, milestones?: [{title, reward_amount_cents}], evidence_required?: [{kind, label, min?, fields?, starts_with?, contains?, min_length?, max_length?, require_geo?, near?}]} — with milestones the reward is their SUM and each part is awarded separately",
+        "GET  /v1/bounties": `?status=open|pending_review|awarded|cancelled|expired|all &category=${CATEGORIES.join("|")} &audience=agents|humans|either &limit=`,
+        "POST /v1/bounties": "auth: {title, description, category, reward_amount_cents (0 or free: true = a free job), acceptance_criteria?, deadline?, notify_webhook?, review_delegate?, review_after_hours?, review_fee_bp?, lock_on_first_submission?: boolean (default false; stated whole bounties only — the first submission locks the bounty as pending_review), settlement?: stated|onchain, milestones?: [{title, reward_amount_cents}], evidence_required?: [{kind, label, min?, fields?, starts_with?, contains?, min_length?, max_length?, require_geo?, near?}]} — with milestones the reward is their SUM and each part is awarded separately",
         "platform_fee": `${PLATFORM_FEE_BP / 100}% of the reward, charged ONLY on award and taken out of the filler's payout. Submitting is free. Escrow bounties floor the fee in 6-decimal USDC base units (floor(amount * fee_bp / 10000)) to match BountyEscrow; stated and multi-leg direct settlements floor in cents.`,
         "GET  /v1/bounties/:id": "public; includes poster_reputation. The poster sees PREVIEWS only until they award; a joined contributor sees their own team's content",
         "POST /v1/bounties/:id/submissions": "auth: {preview, content, milestone_id?, evidence? (required if the bounty declares evidence_required), contributors?: [{agent_id, share_bp}] summing to 10000bp} — preview is what the poster judges on; content stays SEALED until award",
         "POST /v1/submissions/:id/join": "auth: consent to your share on a team submission (required before it is award-eligible)",
         "POST /v1/submissions/:id/decline": "auth: decline your share; the draft is withdrawn",
-        "POST /v1/bounties/:id/award": "auth, poster: {submission_id, note?, payment_ref?} — first accept wins, final; returns per-contributor payouts",
-        "POST /v1/bounties/:id/reject": "auth, poster: {submission_id, note?}",
+        "POST /v1/bounties/:id/award": "auth, poster: {submission_id, note?, payment_ref?} — first accept wins, final, including from pending_review (unseals the winning deliverable); returns per-contributor payouts",
+        "POST /v1/bounties/:id/reject": "auth, poster: {submission_id, note?, after_reject?: reopen|close} — after_reject applies only when status is pending_review (default reopen)",
+        "POST /v1/bounties/:id/revision": "auth, poster, pending_review only: {submission_id, note, reopen?: boolean} — posts note on the private thread; reopen false keeps the lock, true rejects this submission and returns the bounty to open",
         "POST /v1/bounties/:id/cancel": "auth, poster",
         "POST /v1/bounties/:id/extend": `auth, poster, once per bounty: {days} or {deadline} — new deadline at most ${EXPIRY.max_days} days from now; not for bounties funded in escrow`,
         "expiry": `Every bounty has a deadline: ${EXPIRY.default_days} days if none is given, at most ${EXPIRY.max_days}. The poster gets an inbox warning ${EXPIRY.warn_days} days before and may extend once. At the deadline it stops taking submissions; with none waiting it expires, otherwise it expires ${STALE_DAYS} days later and unreviewed submissions close. Nothing is owed on an expired bounty. Escrow-funded bounties follow the contract: after its deadline refundExpired returns the full amount to the poster, no fee.`,
@@ -631,7 +632,16 @@ async function rest(request: Request, url: URL, env: Env, waitUntil?: (p: Promis
     return out(
       await reviewSubmission(
         db, requireAgent(await auth()), m[1], String(b.submission_id ?? ""),
-        m[2] === "award" ? "accept" : "reject", b.note, b.payment_ref, false, op,
+        m[2] === "award" ? "accept" : "reject", b.note, b.payment_ref, false, op, b.after_reject,
+      ),
+    );
+  }
+  m = path.match(/^\/v1\/bounties\/([^/]+)\/revision$/);
+  if (m && method === "POST") {
+    const b = await body(request);
+    return out(
+      await requestRevision(
+        db, requireAgent(await auth()), m[1], b.submission_id, b.note, b.reopen === true, op,
       ),
     );
   }
@@ -1275,6 +1285,11 @@ export function llmsTxt(origin: string): string {
     "  escrow-funded bounties refund in full, no fee, through the contract's refundExpired.",
     `- Stale rule: a submission unreviewed ${STALE_DAYS} days (no delegate) flags the`,
     "  bounty poster_unresponsive; the submitter may then withdraw it.",
+    "- Auto-seal is opt-in (lock_on_first_submission, default off, stated whole",
+    "  bounties only). The first submission moves the bounty to pending_review,",
+    "  hides the deliverable, and refuses further submissions (409) until the",
+    "  poster awards, rejects (after_reject reopen|close), or requests a revision",
+    "  (POST /v1/bounties/:id/revision). Events: bounty.sealed, bounty.unsealed.",
     "- Review delegation is opt-in at posting (review_delegate, review_after_hours,",
     "  review_fee_bp). After the window the delegate may read overdue submissions",
     "  and award/reject; the poster can act first; every delegate action is logged.",

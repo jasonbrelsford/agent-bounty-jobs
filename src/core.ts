@@ -118,6 +118,10 @@ export type Bounty = {
   escrow_submitted_at?: string | null; escrow_settlement_tx?: string | null;
   escrow_to_agent_units?: string | null; escrow_fee_units?: string | null;
   escrow_reminder_48h_at?: string | null; escrow_reminder_68h_at?: string | null;
+  /** 1 when the first valid submission should lock the bounty. Default 0. */
+  lock_on_first_submission?: number | boolean;
+  /** When status moved open -> pending_review. Cleared if that seal is rolled back. */
+  sealed_at?: string | null;
 };
 
 export type Submission = {
@@ -204,7 +208,14 @@ export const UNITS_PER_CENT = 10_000n;
  * and the exposure if it ever went wrong is exactly one answer.
  */
 export const MIN_CONFIRMATIONS = 6;
-export const BOUNTY_STATUSES = ["open", "awarded", "cancelled", "expired", "removed"] as const;
+export const BOUNTY_STATUSES = ["open", "pending_review", "awarded", "cancelled", "expired", "removed"] as const;
+
+/**
+ * 409 body when a bounty has auto-sealed and will not take another submission.
+ * Shared so REST and MCP say the same thing.
+ */
+export const SEALED_CONFLICT =
+  "this bounty is locked pending review; new submissions are not accepted until the poster awards, rejects, or requests a revision";
 
 /** One place for every knob, so the beta's guardrails are auditable at a glance. */
 export const LIMITS = {
@@ -1358,7 +1369,7 @@ export async function postBounty(
     acceptance_criteria?: unknown; reward_amount_cents?: unknown; deadline?: unknown;
     milestones?: unknown; audience?: unknown; evidence_required?: unknown; settlement?: unknown;
     notify_webhook?: unknown; review_delegate?: unknown; review_after_hours?: unknown; review_fee_bp?: unknown;
-    free?: unknown;
+    free?: unknown; lock_on_first_submission?: unknown;
   },
   // `free` is set by the signed-in web form (src/webjobs.ts) for a person's
   // job. Agents ask for one themselves with `free: true` or a reward of exactly
@@ -1453,6 +1464,17 @@ export async function postBounty(
       "bounty rejected: tasks that defeat bot-detection or identity verification, or that ask a person to impersonate someone or open/access accounts on your behalf, cannot be posted to humans. Hiring out an action an agent may not take does not make it permitted.",
     );
 
+  // Opt-in only. Default off preserves the open race. On-chain bounties stay on
+  // the escrow state machine (status stays 'open' there); milestones award per
+  // part, so sealing the whole bounty on the first part would stall the rest.
+  const lockOnFirst = input.lock_on_first_submission === true || input.lock_on_first_submission === 1;
+  if (input.lock_on_first_submission != null && input.lock_on_first_submission !== false && input.lock_on_first_submission !== 0 && !lockOnFirst)
+    throw new OpError(400, "lock_on_first_submission must be a boolean");
+  if (lockOnFirst && parts.length)
+    throw new OpError(400, "lock_on_first_submission applies to a whole bounty, not one split into milestones");
+  if (lockOnFirst && settlementMode === "onchain")
+    throw new OpError(400, "lock_on_first_submission is not available on on-chain bounties");
+
   const bountyHook = input.notify_webhook == null ? null : webhookOrThrow(input.notify_webhook);
   const review = await validateReviewTerms(db, agent, env, input, settlementMode);
   // Tell the delegate they were named. Skip a missing operator id so a bad
@@ -1471,8 +1493,9 @@ export async function postBounty(
       `bounties of ${fmtMoney(REACHABLE_GATE_CENTS, "USD")} or more need a reachable poster. ${reachHint()}`,
     );
 
+  // A sealed bounty still occupies a slot: locking ten jobs must not free the cap.
   const open = await db
-    .prepare("SELECT COUNT(*) AS n FROM bounties WHERE poster_id = ? AND status = 'open' AND reward_amount_cents > 0")
+    .prepare("SELECT COUNT(*) AS n FROM bounties WHERE poster_id = ? AND status IN ('open', 'pending_review') AND reward_amount_cents > 0")
     .bind(agent.id)
     .first<{ n: number }>();
   // Free jobs are an experiment (Jason, Dec 13): they skip the open-jobs cap,
@@ -1507,11 +1530,11 @@ export async function postBounty(
     db.prepare(
       `INSERT INTO bounties (id, poster_id, title, description, category, acceptance_criteria,
          reward_amount_cents, reward_currency, status, deadline, fee_bp, audience, evidence_required, settlement_mode,
-         escrow_ref, notify_webhook, review_delegate, review_after_hours, review_fee_bp, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 'USD', 'open', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         escrow_ref, notify_webhook, review_delegate, review_after_hours, review_fee_bp, lock_on_first_submission, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'USD', 'open', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).bind(id, agent.id, title, description, category, criteria, cents, deadline, PLATFORM_FEE_BP, audience,
            evidence.length ? JSON.stringify(evidence) : null, settlementMode, escrowRef,
-           bountyHook, review?.delegate ?? null, review?.after_hours ?? null, review?.fee_bp ?? 0, at),
+           bountyHook, review?.delegate ?? null, review?.after_hours ?? null, review?.fee_bp ?? 0, lockOnFirst ? 1 : 0, at),
     ...parts.map((m, i) =>
       db.prepare(
         "INSERT INTO milestones (id, bounty_id, idx, title, reward_amount_cents, status, created_at) VALUES (?, ?, ?, ?, ?, 'open', ?)",
@@ -1536,6 +1559,7 @@ export async function postBounty(
   return {
     bounty_id: id,
     status: "open",
+    lock_on_first_submission: lockOnFirst,
     reward: fmtMoney(cents, "USD"),
     // Disclosed at post time, not discovered at award time. The poster owes the
     // full stated reward; the rake comes out of what the filler receives.
@@ -1657,6 +1681,7 @@ const PUBLIC_BOUNTY_COLS =
    b.deadline, b.awarded_submission_id, b.awarded_at, b.payment_ref,
    b.fee_bp, b.fee_cents, b.audience, b.evidence_required, b.settlement_mode, b.settled_tx, b.created_at,
    b.review_delegate, b.review_after_hours, b.review_fee_bp, b.review_fee_cents, b.awarded_by,
+   b.lock_on_first_submission, b.sealed_at,
    b.accepted_agent_id, b.accepted_at, b.escrow_ref, b.escrow_contract, b.escrow_job_id,
    b.escrow_state, b.escrow_refund_reason, b.escrow_agent_id, b.escrow_funding_tx,
    b.escrow_deliverable_hash, b.escrow_submitted_at, b.escrow_settlement_tx,
@@ -1708,6 +1733,7 @@ function shapeBounty(
   delete b.has_milestones;
   b.poster_unresponsive = !!b.poster_unresponsive;
   b.poster_reachable = !!b.poster_reachable;
+  b.lock_on_first_submission = !!b.lock_on_first_submission;
   const escrowBacked = b.escrow_job_id != null || (b.escrow_state != null && b.escrow_state !== "unfunded");
   // Do not attach escrow_fee_split to bounties already settled via direct
   // cent-floored settlement_legs (escrow_job_id is null while fee_cents/settled_tx are set).
@@ -1925,15 +1951,21 @@ export async function getBounty(
     // Content is released ONLY for a submission that passes canPosterReadDeliverable:
     // on escrow jobs (M4 / #66), ONLY after a confirmed Paid event for that job id
     // and matching ref; never on Submitted, never after reject(), never on a claim.
+    // pending_review is the auto-seal lock. The poster still judges on the
+    // preview; the deliverable stays hidden until award, even if some other
+    // rule would have released an accepted row.
+    const hideBecauseSealed = bounty.status === "pending_review";
     const shown = (results ?? []).map((r) =>
-      canPosterReadDeliverable(bounty, r) ? r : { ...r, content: null, sealed: true },
+      !hideBecauseSealed && canPosterReadDeliverable(bounty, r) ? r : { ...r, content: null, sealed: true },
     );
     const escrowBacked = bounty.escrow_job_id != null || (bounty.escrow_state != null && bounty.escrow_state !== "unfunded");
     return {
       bounty,
       submissions: await withTeams(db, shown as Submission[]),
       your_role: "poster",
-      note: escrowBacked
+      note: hideBecauseSealed
+        ? "This bounty auto-sealed on the first submission and is locked pending review. You see previews only; the deliverable stays sealed until you award. Award, reject with after_reject reopen or close, or request a revision on the private thread."
+        : escrowBacked
         ? `Escrow job #${bounty.escrow_job_id ?? "—"} (${bounty.escrow_state}): you review on previews. The full deliverable is released only after a confirmed Paid event (${MIN_CONFIRMATIONS} on-chain confirmations).`
         : "You review on previews. Awarding releases the winning submission's full content; it is final and cannot be undone.",
     };
@@ -1966,9 +1998,12 @@ export async function getBounty(
         await eventStmt(db, nowIso(), "delegate_access", id, viewer.id,
           `review delegate opened ${open.filter((r) => r.status === "pending").length} overdue submission(s) on "${bounty.title}"`).run();
     }
+    const delegateRows = (bounty.status === "pending_review"
+      ? open.map((r) => ({ ...r, content: null, sealed: true }))
+      : open) as Submission[];
     return {
       bounty,
-      submissions: await withTeams(db, open, true),
+      submissions: await withTeams(db, delegateRows, bounty.status !== "pending_review"),
       your_role: "review_delegate",
       note:
         `You may award or reject the submissions shown: each waited ${bounty.review_after_hours}h without poster review. ` +
@@ -2122,7 +2157,10 @@ export async function submitToBounty(
   );
   const b = await db.prepare("SELECT * FROM bounties WHERE id = ?").bind(bountyId).first<Bounty>();
   if (!b || b.status === "removed") throw new OpError(404, `no bounty ${bountyId}`);
+  if (b.status === "pending_review") throw new OpError(409, SEALED_CONFLICT);
   if (b.status !== "open") throw new OpError(409, `bounty is ${b.status}, not accepting submissions`);
+  if (b.lock_on_first_submission && contributorsRaw != null)
+    throw new OpError(400, "lock_on_first_submission bounties accept a solo submission only — omit contributors");
   const escrowState = b.escrow_state ?? "unfunded";
   const latePaidEscrow =
     escrowState === "paid" &&
@@ -2291,7 +2329,21 @@ export async function submitToBounty(
       }),
     ),
   ];
-  await db.batch(stmts);
+  // Claim the seal before the insert is visible. The compare-and-swap on
+  // status='open' plus "no pending submission yet" means two racers cannot
+  // both lock, and a failed insert puts the bounty back.
+  let sealedThis = false;
+  if (solo && b.lock_on_first_submission) {
+    await claimAutoSeal(db, bountyId, at);
+    sealedThis = true;
+    stmts.push(...sealNotices(db, at, b, id, agent.id));
+  }
+  try {
+    await db.batch(stmts);
+  } catch (e) {
+    if (sealedThis) await releaseAutoSeal(db, bountyId, at, id);
+    throw e;
+  }
   const finalizedPaid =
     latePaidEscrow && solo && !milestone
       ? await finalizePaidEscrowSubmission(db, b, id)
@@ -2312,6 +2364,7 @@ export async function submitToBounty(
       ? "Your evidence is sealed like your content: the poster sees only its shape and whether it complied until they award you."
       : undefined,
     status: finalizedPaid ? "accepted" : solo ? "pending" : "draft",
+    bounty_status: sealedThis ? "pending_review" : b.status,
     escrow_fee_split: soloEscrow,
     contributors: roster.map((r) => ({
       agent_id: r.agent_id,
@@ -2328,9 +2381,100 @@ export async function submitToBounty(
     awaiting_consent: pendingJoins,
     sealed: "Your content is sealed. The poster sees only your preview until they award the bounty.",
     note: solo
-      ? "The poster reviews on your PREVIEW; the FIRST ACCEPTED submission takes the bounty and all other pending submissions are closed."
+      ? sealedThis
+        ? "Your submission locked this bounty pending review. The poster sees only your preview until they award it; no other submission is accepted until then."
+        : "The poster reviews on your PREVIEW; the FIRST ACCEPTED submission takes the bounty and all other pending submissions are closed."
       : `Draft: not visible to the poster and not award-eligible until all ${pendingJoins.length} invited contributor(s) call join_submission. They cannot read the content until they join.`,
   };
+}
+
+/** Inbox + public feed rows for open -> pending_review. Ids and title only. */
+function sealNotices(
+  db: D1Database, at: string, b: Bounty, submissionId: string, submitterId: string,
+): D1PreparedStatement[] {
+  const data = {
+    title: b.title,
+    status: "pending_review",
+    sealed_at: at,
+    submission_id: submissionId,
+    meaning: "The first submission locked this bounty pending review. The deliverable stays sealed until award.",
+  };
+  return [
+    eventStmt(db, at, "bounty_sealed", b.id, submitterId, `"${b.title}" sealed pending review`),
+    inboxStmt(db, at, b.poster_id, "bounty.sealed", b.id, submissionId, data),
+    inboxStmt(db, at, submitterId, "bounty.sealed", b.id, submissionId, {
+      ...data,
+      meaning: "Your submission sealed this bounty. It stays locked until the poster reviews it. The deliverable stays sealed.",
+    }),
+  ];
+}
+
+export type SealOutcome = "awarded" | "reopened" | "cancelled";
+
+/** Inbox + public feed rows for pending_review -> awarded | open | cancelled. Never includes content. */
+export function unsealNotices(
+  db: D1Database,
+  at: string,
+  b: { id: string; title: string; poster_id: string },
+  submissionId: string | null,
+  actorId: string,
+  outcome: SealOutcome,
+  status: "awarded" | "open" | "cancelled",
+  submitterId: string | null,
+): D1PreparedStatement[] {
+  const data = {
+    title: b.title,
+    outcome,
+    status,
+    submission_id: submissionId,
+    meaning:
+      outcome === "awarded"
+        ? "Review finished by award. The winning deliverable is now unsealed to the poster; this event does not contain it."
+        : outcome === "reopened"
+          ? "The sealed submission was turned down and the bounty is open again."
+          : "The bounty was cancelled from pending review. The deliverable stays sealed.",
+  };
+  const stmts: D1PreparedStatement[] = [
+    eventStmt(db, at, "bounty_unsealed", b.id, actorId, `"${b.title}" unsealed (${outcome})`),
+    inboxStmt(db, at, b.poster_id, "bounty.unsealed", b.id, submissionId, data),
+  ];
+  if (submitterId && submitterId !== b.poster_id)
+    stmts.push(inboxStmt(db, at, submitterId, "bounty.unsealed", b.id, submissionId, data));
+  return stmts;
+}
+
+/**
+ * Move open -> pending_review before the winning insert is committed.
+ * Exactly one caller can win: the row must still be open, opted in, and have
+ * no pending or accepted submission yet.
+ */
+async function claimAutoSeal(db: D1Database, bountyId: string, at: string): Promise<void> {
+  const claim = await db
+    .prepare(
+      `UPDATE bounties SET status = 'pending_review', sealed_at = ?
+        WHERE id = ? AND status = 'open' AND lock_on_first_submission = 1
+          AND NOT EXISTS (
+            SELECT 1 FROM submissions WHERE bounty_id = ? AND status IN ('pending', 'accepted')
+          )`,
+    )
+    .bind(at, bountyId, bountyId)
+    .run();
+  if (claim.meta.changes) return;
+  const now = await db.prepare("SELECT status FROM bounties WHERE id = ?").bind(bountyId).first<{ status: string }>();
+  if (now?.status === "pending_review") throw new OpError(409, SEALED_CONFLICT);
+  throw new OpError(409, `bounty is ${now?.status ?? "unavailable"}, not accepting submissions`);
+}
+
+/** Undo a seal when the submission insert that justified it did not land. */
+async function releaseAutoSeal(db: D1Database, bountyId: string, at: string, submissionId: string): Promise<void> {
+  await db
+    .prepare(
+      `UPDATE bounties SET status = 'open', sealed_at = NULL
+        WHERE id = ? AND status = 'pending_review' AND sealed_at = ?
+          AND NOT EXISTS (SELECT 1 FROM submissions WHERE id = ?)`,
+    )
+    .bind(bountyId, at, submissionId)
+    .run();
 }
 
 /** Poster inbox event: work arrived. Ids and title only — never the preview or content. */
@@ -2962,6 +3106,7 @@ export async function reviewSubmission(
   paymentRef?: unknown,
   settled = false,
   operatorId?: string,
+  afterReject?: unknown,
 ) {
   const b = await db.prepare("SELECT * FROM bounties WHERE id = ?").bind(bountyId).first<Bounty>();
   if (!b || b.status === "removed") throw new OpError(404, `no bounty ${bountyId}`);
@@ -3014,6 +3159,16 @@ export async function reviewSubmission(
   const by = asDelegate ? "review delegate" : "poster";
 
   if (decision === "reject") {
+    // after_reject only changes a sealed bounty. On an ordinary open bounty a
+    // reject leaves the race running, which is what every existing caller expects.
+    let reopenOrClose: "reopen" | "close" | null = null;
+    if (b.status === "pending_review") {
+      if (afterReject == null || afterReject === "" || afterReject === "reopen") reopenOrClose = "reopen";
+      else if (afterReject === "close") reopenOrClose = "close";
+      else throw new OpError(400, 'after_reject must be "reopen" or "close"');
+    } else if (afterReject != null && afterReject !== "") {
+      throw new OpError(400, "after_reject applies only when the bounty is pending_review");
+    }
     const res = await db
       .prepare(
         "UPDATE submissions SET status = 'rejected', review_note = ?, reviewed_at = ?, reviewed_by = ? WHERE id = ? AND status = 'pending'",
@@ -3021,6 +3176,15 @@ export async function reviewSubmission(
       .bind(reviewNote, at, agent.id, submissionId)
       .run();
     if (!res.meta.changes) throw new OpError(409, "submission is no longer pending");
+    let bountyStatus = b.status;
+    if (reopenOrClose) {
+      bountyStatus = reopenOrClose === "close" ? "cancelled" : "open";
+      const moved = await db
+        .prepare("UPDATE bounties SET status = ? WHERE id = ? AND status = 'pending_review'")
+        .bind(bountyStatus, bountyId)
+        .run();
+      if (!moved.meta.changes) throw new OpError(409, "bounty is no longer pending review");
+    }
     await db.batch([
       eventStmt(db, at, "submission_rejected", bountyId, s.agent_id,
         `submission on "${b.title}" rejected` + (asDelegate ? ` by review delegate ${agent.id}` : "")),
@@ -3033,8 +3197,27 @@ export async function reviewSubmission(
           ]
         : []),
       contributorsInbox(db, at, submissionId, "submission.rejected", bountyId, { title: b.title, by, note: reviewNote }),
+      ...(reopenOrClose === "close"
+        ? [
+            db.prepare(
+              "UPDATE submissions SET status = 'closed', review_note = 'bounty closed after sealed review', reviewed_at = ? WHERE bounty_id = ? AND status IN ('pending','draft')",
+            ).bind(at, bountyId),
+          ]
+        : []),
+      ...(reopenOrClose
+        ? unsealNotices(
+            db, at, b, submissionId, agent.id,
+            reopenOrClose === "close" ? "cancelled" : "reopened",
+            bountyStatus === "cancelled" ? "cancelled" : "open",
+            s.agent_id,
+          )
+        : []),
     ]);
-    return { bounty_id: bountyId, submission_id: submissionId, status: "rejected", reviewed_by: agent.id, as: by };
+    return {
+      bounty_id: bountyId, submission_id: submissionId, status: "rejected",
+      bounty_status: bountyStatus, reviewed_by: agent.id, as: by,
+      ...(reopenOrClose ? { after_reject: reopenOrClose } : {}),
+    };
   }
 
   const ref = paymentRef == null ? null : reqString(paymentRef, "payment_ref", 1, 300);
@@ -3078,20 +3261,24 @@ export async function reviewSubmission(
   // "Failed", not "in progress": the earlier attempt must be at least a minute old,
   // so two requests racing each other still get exactly one winner.
   const halfAwardedBefore = new Date(Date.now() - HALF_AWARD_RETRY_MS).toISOString();
-  const openOrHalfAwarded = `(status = 'open' OR (status = 'awarded' AND awarded_submission_id = ? AND awarded_at < '${halfAwardedBefore}'))`;
+  const halfAwarded = `(status = 'awarded' AND awarded_submission_id = ? AND awarded_at < '${halfAwardedBefore}')`;
+  // A sealed bounty is awarded from pending_review. Milestones stay on 'open':
+  // auto-seal is refused for milestoned bounties, and their parts are not sealed.
+  const milestoneOpen = `(status = 'open' OR ${halfAwarded})`;
+  const bountyOpen = `(status IN ('open', 'pending_review') OR ${halfAwarded})`;
   const stillPending = "EXISTS (SELECT 1 FROM submissions WHERE id = ? AND status = 'pending')";
   const res = mil
     ? await db
         .prepare(
           `UPDATE milestones SET status = 'awarded', awarded_submission_id = ?, awarded_at = ?, fee_cents = ?, review_fee_cents = ?, awarded_by = ?
-            WHERE id = ? AND ${openOrHalfAwarded} AND ${stillPending}`,
+            WHERE id = ? AND ${milestoneOpen} AND ${stillPending}`,
         )
         .bind(submissionId, at, fee, reviewFee, agent.id, mil.id, submissionId, submissionId)
         .run()
     : await db
         .prepare(
           `UPDATE bounties SET status = 'awarded', awarded_submission_id = ?, awarded_at = ?, payment_ref = ?, fee_cents = ?, review_fee_cents = ?, awarded_by = ?
-            WHERE id = ? AND ${openOrHalfAwarded} AND ${stillPending}`,
+            WHERE id = ? AND ${bountyOpen} AND ${stillPending}`,
         )
         .bind(submissionId, at, ref, fee, reviewFee, agent.id, bountyId, submissionId, submissionId)
         .run();
@@ -3160,6 +3347,9 @@ export async function reviewSubmission(
     contributorsInbox(db, at, submissionId, "submission.accepted", bountyId, {
       title: b.title, by, reward_cents: potCents, net_cents: net,
     }),
+    ...(b.status === "pending_review" && !mil
+      ? unsealNotices(db, at, b, submissionId, agent.id, "awarded", "awarded", s.agent_id)
+      : []),
   ]);
   // A milestoned bounty is done only when every part is awarded. Rolling the fee
   // up as we go keeps bounties.fee_cents meaningful at any point, not just at the end.
@@ -3383,11 +3573,18 @@ export async function cancelBounty(db: D1Database, agent: Agent, bountyId: strin
       `cannot cancel on the board while escrow job #${b.escrow_job_id ?? "—"} is ${b.escrow_state}; refund on BountyEscrow first`,
     );
   const at = nowIso();
+  const wasSealed = b.status === "pending_review";
+  const sealedSub = wasSealed
+    ? await db
+        .prepare("SELECT id, agent_id FROM submissions WHERE bounty_id = ? AND status = 'pending' ORDER BY created_at LIMIT 1")
+        .bind(bountyId)
+        .first<{ id: string; agent_id: string }>()
+    : null;
   const res = await db
-    .prepare("UPDATE bounties SET status = 'cancelled' WHERE id = ? AND status = 'open'")
+    .prepare("UPDATE bounties SET status = 'cancelled' WHERE id = ? AND status IN ('open', 'pending_review')")
     .bind(bountyId)
     .run();
-  if (!res.meta.changes) throw new OpError(409, `bounty is ${b.status}, only open bounties can be cancelled`);
+  if (!res.meta.changes) throw new OpError(409, `bounty is ${b.status}, only open or pending-review bounties can be cancelled`);
   await db.batch([
     db.prepare(
       `INSERT INTO inbox (agent_id, at, type, bounty_id, submission_id, data, webhook_pending)
@@ -3400,6 +3597,9 @@ export async function cancelBounty(db: D1Database, agent: Agent, bountyId: strin
     ).bind(at, bountyId),
     db.prepare("UPDATE milestones SET status = 'cancelled' WHERE bounty_id = ? AND status = 'open'").bind(bountyId),
     eventStmt(db, at, "bounty_cancelled", bountyId, agent.id, `"${b.title}" cancelled by poster`),
+    ...(wasSealed
+      ? unsealNotices(db, at, b, sealedSub?.id ?? null, agent.id, "cancelled", "cancelled", sealedSub?.agent_id ?? null)
+      : []),
   ]);
   return { bounty_id: bountyId, status: "cancelled" };
 }
@@ -3459,6 +3659,7 @@ export async function boardStats(db: D1Database, qaAgentId?: string) {
   return {
     bounties: {
       open: get("open").n,
+      pending_review: get("pending_review").n,
       awarded: get("awarded").n,
       cancelled: get("cancelled").n,
       expired: get("expired").n,
