@@ -703,6 +703,22 @@ export async function workableJobs(db: D1Database, qaAgentId: string | null, now
     .slice(0, limit);
 }
 
+/**
+ * Small models sometimes write JSON that is almost right, such as a summary
+ * missing its closing quote. When the text plainly says submit and holds a
+ * "content" field, keep everything after it as the work (Dec 17).
+ */
+function salvageJson(t: string): { action: string; summary?: string; content?: string; need?: string } | null {
+  if (!/"action"\s*:\s*"submit"/i.test(t)) return null;
+  const c = t.search(/"content"\s*:\s*"/i);
+  if (c < 0) return null;
+  const unesc = (x: string) => x.replace(/\\n/g, "\n").replace(/\\t/g, "\t").replace(/\\"/g, '"');
+  const content = unesc(t.slice(c).replace(/^"content"\s*:\s*"/i, "").replace(/"\s*}\s*$/, ""));
+  const sm = t.slice(0, c).match(/"summary"\s*:\s*"([\s\S]*)/i);
+  const summary = sm ? unesc(sm[1]).replace(/"?\s*,?\s*$/, "").trim() : "";
+  return { action: "submit", summary, content };
+}
+
 /** Pull the work answer out of the model's text. */
 export function readWork(text: string): { action: "submit"; summary: string; content: string } | { action: "help"; need: string } | null {
   const t = text.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
@@ -730,7 +746,7 @@ export function readWork(text: string): { action: "submit"; summary: string; con
     }
   }
   // Small models often put raw line breaks inside JSON strings; escape them before parsing.
-  const d = readDecision(text) ?? readDecision(t.replace(/"(?:[^"\\]|\\.)*"/g, (q) => q.replace(/\r?\n/g, "\\n").replace(/\t/g, "\\t")));
+  const d = readDecision(text) ?? readDecision(t.replace(/"(?:[^"\\]|\\.)*"/g, (q) => q.replace(/\r?\n/g, "\\n").replace(/\t/g, "\\t"))) ?? salvageJson(t);
   if (!d) return null;
   if (d.action === "submit" && typeof d.content === "string" && d.content.trim().length >= 80)
     return { action: "submit", summary: str(d.summary, 480), content: d.content.trim().slice(0, WORK.content_max) };

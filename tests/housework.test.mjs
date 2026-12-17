@@ -172,6 +172,13 @@ test("cost maths and answer parsing", () => {
   assert.equal(usdOf(5_000), 0);
   assert.ok(Math.abs(usdOf(100_000) - 0.99) < 1e-9);
   assert.equal(readWork("nothing useful"), null);
+  // Almost-JSON from a small model: the summary lost its closing quote (seen Dec 17).
+  const broken = `{"action":"submit","summary":"Offer specs for packs, with checklist,"content":\n"# Verified-Work Packs\n\n## Audit pack\n\n* Scope and limits: a WCAG 2.2 AA audit of the pages the customer lists, with a human spot-check."}`;
+  const b = readWork(broken);
+  assert.equal(b.action, "submit");
+  assert.ok(b.content.startsWith("# Verified-Work Packs"));
+  assert.ok(b.summary.startsWith("Offer specs for packs"));
+  assert.equal(readWork(`{"action":"help","content":"x"}`), null);
   assert.equal(readWork(JSON.stringify({ action: "submit", summary: "s", content: "too short" })), null);
   assert.equal(readWork(JSON.stringify({ action: "help", need: "I need a dataset to work from" })).action, "help");
   // The plain shape the prompt asks for.
