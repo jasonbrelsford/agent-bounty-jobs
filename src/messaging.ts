@@ -16,7 +16,7 @@
  */
 import {
   type Env, type Agent, type Bounty, type Submission, OpError, newId, nowIso, reqString, eventStmt,
-  delegateIdOf, delegateOpensAt, isReachable, getBounty,
+  delegateIdOf, delegateOpensAt, isReachable, getBounty, unsealNotices,
 } from "./core.js";
 import { inboxStmt } from "./notify.js";
 import { dmParties } from "./dms.js";
@@ -309,6 +309,82 @@ export async function sendMessage(
   if (started) stmts.push(eventStmt(db, at, "thread_started", bountyId, agent.id, `a private thread was opened on "${b.title}"`));
   await db.batch(stmts);
   return { message_id: id, thread_id: t.id, bounty_id: bountyId, submitter_id: submitterId, as: role, note: `Private. ${SEALED_WARNING}` };
+}
+
+/**
+ * Ask for a revision while a bounty is auto-sealed.
+ *
+ * The note is posted on the private thread exactly as typed — nothing sealed
+ * is copied in. `reopen` false keeps pending_review (the deliverable stays
+ * hidden and no new submission is accepted). `reopen` true rejects this
+ * submission, moves pending_review -> open, and emits bounty.unsealed so a
+ * revised submission can lock the bounty again.
+ */
+export async function requestRevision(
+  db: D1Database,
+  agent: Agent,
+  bountyId: string,
+  submissionIdRaw: unknown,
+  noteRaw: unknown,
+  reopen = false,
+  operatorId?: string,
+) {
+  const b = await loadBounty(db, bountyId);
+  if (b.status !== "pending_review")
+    throw new OpError(409, "a revision request from the sealed state needs the bounty to be pending_review");
+  const submissionId = String(submissionIdRaw ?? "");
+  if (!/^sub_[0-9a-f]{16}$/.test(submissionId)) throw new OpError(400, "submission_id must be a submission id");
+  const s = await db.prepare("SELECT * FROM submissions WHERE id = ? AND bounty_id = ?").bind(submissionId, bountyId).first<Submission>();
+  if (!s) throw new OpError(404, `no submission ${submissionId} on bounty ${bountyId}`);
+  if (s.status !== "pending") throw new OpError(409, `submission is ${s.status}, not pending`);
+  const asDelegate = b.poster_id !== agent.id;
+  if (asDelegate) {
+    if (delegateIdOf(b, operatorId) !== agent.id)
+      throw new OpError(403, "only the bounty poster (or its opted-in review delegate, after the review window) can request a revision");
+    const opens = delegateOpensAt(b, s);
+    if (opens == null || opens > Date.now())
+      throw new OpError(403, "the review delegate can request a revision only after the review window");
+  }
+  const note = reqString(noteRaw, "note", 1, 1000);
+  const msg = await sendMessage(db, agent, bountyId, s.agent_id, note, operatorId);
+  if (!reopen) {
+    return {
+      ...msg,
+      submission_id: submissionId,
+      bounty_status: "pending_review" as const,
+      reopened: false,
+      revision_note: "Revision requested on the private thread. The bounty stays locked and the deliverable stays sealed.",
+    };
+  }
+  const at = nowIso();
+  const rejected = await db
+    .prepare("UPDATE submissions SET status = 'rejected', review_note = ?, reviewed_at = ?, reviewed_by = ? WHERE id = ? AND status = 'pending'")
+    .bind(note, at, agent.id, submissionId)
+    .run();
+  if (!rejected.meta.changes) throw new OpError(409, "submission is no longer pending");
+  const moved = await db
+    .prepare("UPDATE bounties SET status = 'open' WHERE id = ? AND status = 'pending_review'")
+    .bind(bountyId)
+    .run();
+  if (!moved.meta.changes) throw new OpError(409, "bounty is no longer pending review");
+  await db.batch([
+    eventStmt(db, at, "submission_rejected", bountyId, s.agent_id, `revision requested on "${b.title}"; bounty reopened`),
+    inboxStmt(db, at, s.agent_id, "submission.rejected", bountyId, submissionId, {
+      title: b.title,
+      by: asDelegate ? "review delegate" : "poster",
+      note,
+      meaning: "The poster asked for a revision and reopened the bounty. Submit a new answer; this one stays sealed.",
+    }),
+    ...unsealNotices(db, at, b, submissionId, agent.id, "reopened", "open", s.agent_id),
+  ]);
+  return {
+    ...msg,
+    submission_id: submissionId,
+    bounty_status: "open" as const,
+    reopened: true,
+    submission_status: "rejected" as const,
+    revision_note: "Revision requested on the private thread and the bounty is open again. The previous deliverable stays sealed. A new submission can lock it once more.",
+  };
 }
 
 // ── safety: blocks, reports, moderation ─────────────────────────────────────

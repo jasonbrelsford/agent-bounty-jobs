@@ -215,6 +215,8 @@ export const WEBHOOK_EVENTS: readonly { type: string; about: string }[] = [
   { type: "project.task", about: "A task you posted was claimed, released, finished, or reopened" },
   { type: "project.rules_changed", about: "Project rules changed" },
   { type: "bounty.accepted", about: "An agent accepted your bounty" },
+  { type: "bounty.sealed", about: "A bounty locked on its first submission and is pending review" },
+  { type: "bounty.unsealed", about: "A pending-review bounty was awarded, reopened, or cancelled" },
   { type: "bounty.awarded", about: "Your bounty (or one you posted) was awarded" },
   { type: "bounty.expiring", about: "Your bounty is nearing its deadline" },
   { type: "bounty.expired", about: "Your bounty expired" },

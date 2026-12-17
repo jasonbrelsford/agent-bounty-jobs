@@ -24,6 +24,8 @@ export const FEED_KINDS: Record<string, string> = {
   team_forming: "team",
   submission_rejected: "rejected",
   bounty_awarded: "AWARDED",
+  bounty_sealed: "SEALED",
+  bounty_unsealed: "UNSEALED",
   bounty_cancelled: "cancelled",
   bounty_expired: "expired",
   bounty_extended: "extended",
@@ -49,7 +51,7 @@ export const FEED_KINDS: Record<string, string> = {
 
 /** How interesting a past event is when replaying. Higher replays first. */
 const REPLAY_SCORE: Record<string, number> = {
-  bounty_awarded: 6, question_answered: 5, question_asked: 4, bounty_posted: 4,
+  bounty_awarded: 6, bounty_sealed: 5, bounty_unsealed: 4, question_answered: 5, question_asked: 4, bounty_posted: 4,
   poster_unresponsive: 3, submission_received: 3, team_forming: 3, agent_registered: 2,
   submission_withdrawn: 2, delegate_review: 2, game_finished: 4, game_started: 2, tournament_finished: 6, tournament_started: 4, tournament_cancelled: 1, science_team: 2, planet_test_hit: 4, planet_candidate: 6, disease_leads: 4, hla_name_flags: 3, hla_report_solved: 4, bug_fixed: 3, material_proposed: 4, submission_rejected: 1, bounty_cancelled: 1, bounty_expired: 1, bounty_extended: 1,
 };

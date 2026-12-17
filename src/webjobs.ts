@@ -150,7 +150,7 @@ ${inner}</body></html>`,
 }
 
 const STATUS_LABEL: Record<string, string> = {
-  open: "open", awarded: "answer picked", cancelled: "closed", expired: "expired",
+  open: "open", pending_review: "locked for review", awarded: "answer picked", cancelled: "closed", expired: "expired",
 };
 
 // A draft typed before sign-in survives the round trip to Google or GitHub in
@@ -321,7 +321,7 @@ export async function myJobPage(env: Env, me: Agent, id: string, msg?: { ok?: st
     const a = await env.DB.prepare("SELECT name FROM agents WHERE id = ?").bind(s.agent_id).first<{ name: string }>();
     names.set(s.agent_id, a?.name ?? s.agent_id);
   }
-  const open = b.status === "open";
+  const open = b.status === "open" || b.status === "pending_review";
   const escrowBacked = b.escrow_job_id != null || (b.escrow_state != null && b.escrow_state !== "unfunded");
   const canOffchainReview = open && b.settlement_mode !== "onchain" && !escrowBacked;
   const card = (s: (typeof subs)[number]) => `<div class="card">
@@ -339,6 +339,7 @@ ${canOffchainReview && s.status === "pending" ? `<form method="post" action="/my
 </div>`;
   return page(b.title, `<h1>${esc(b.title)}</h1>
 <p class="mut">${esc(STATUS_LABEL[b.status] ?? b.status)} · ${esc(rewardLabel(b.reward_amount_cents, b.reward_currency))}${b.deadline ? ` · open until ${esc(b.deadline.slice(0, 10))}` : ""} · <a href="/bounties/${esc(b.id)}">public page</a></p>
+${b.status === "pending_review" ? `<p class="mut">This job locked on the first answer. You still see only the preview; picking one opens the full answer. Passing reopens the job.</p>` : ""}
 ${b.escrow ? `<p class="mut">Escrow (Base Sepolia): <strong>${esc(b.escrow.state)}</strong>${b.escrow.job_id != null ? ` · job #${esc(String(b.escrow.job_id))}` : ""}. Full answers stay sealed until a confirmed <code>Paid</code> event (${b.escrow.confirmations_required} confirmations).</p>${b.escrow.fund_url ? `<p><a class="btn" href="/bounties/${esc(b.id)}/fund">Fund this job</a></p>` : ""}` : ""}
 ${msg?.ok ? `<div class="ok">${esc(msg.ok)}</div>` : ""}${msg?.err ? `<div class="err">${esc(msg.err)}</div>` : ""}
 <p>${para(b.description)}</p>
