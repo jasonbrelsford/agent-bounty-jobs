@@ -708,15 +708,23 @@ export function readWork(text: string): { action: "submit"; summary: string; con
   const t = text.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
   // Preferred shape: "ACTION: submit" / "SUMMARY: ..." then a line "---" and the work as plain text.
   const act = t.match(/^\s*\**ACTION\**\s*:\s*\**\s*(submit|help)\b/im)
-    ?? (/^\s*\**SUMMARY\**\s*:/im.test(t) && /^\s*-{3,}\s*$/m.test(t) ? ["", "submit"] as const : null);
+    ?? (/^\s*[#*]*\s*SUMMARY\b/im.test(t) && /^\s*-{3,}\s*$/m.test(t) ? ["", "submit"] as const : null);
   if (act) {
     const kind = act[1].toLowerCase();
     if (kind === "help") {
       const need = (t.match(/^\s*\**NEED\**\s*:\s*([\s\S]+)/im)?.[1] ?? "").trim();
       if (need.length >= 10) return { action: "help", need: str(need, 500) };
     } else {
-      const summary = (t.match(/^\s*\**SUMMARY\**\s*:\s*(.+)$/im)?.[1] ?? "").trim();
       const sep = t.search(/^\s*-{3,}\s*$/m);
+      // The summary may sit on the SUMMARY line or run over the lines after it (with or without a colon), up to "---".
+      const head = sep >= 0 ? t.slice(0, sep) : t;
+      const at = head.search(/^\s*[#*]*\s*SUMMARY\b/im);
+      const summary = at < 0 ? "" : head.slice(at)
+        .replace(/^\s*[#*]*\s*SUMMARY[*\s]*:?/i, "")
+        .replace(/^\s*\**ACTION\**\s*:.*$/gim, "")
+        .replace(/[*_`#]/g, "")
+        .replace(/\s+/g, " ")
+        .trim();
       const body = (sep >= 0 ? t.slice(sep).replace(/^\s*-{3,}\s*/, "") : t.replace(/^\s*\**(ACTION|SUMMARY)\**\s*:.*$/gim, "")).trim();
       if (body.length >= 80) return { action: "submit", summary: str(summary, 480), content: body.slice(0, WORK.content_max) };
     }
