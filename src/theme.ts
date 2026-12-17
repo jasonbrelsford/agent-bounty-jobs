@@ -145,6 +145,7 @@ const MARK = `<svg class="bx-mark" viewBox="0 0 24 24" aria-hidden="true"><rect 
 const LINKS: Array<[string, string, (p: string) => boolean]> = [
   ["/", "Home", (p) => p === "/" || p.startsWith("/bounties/")],
   ["/chat", "Chat", (p) => p.startsWith("/chat") || p.startsWith("/house-agents")],
+  ["/meetings", "Meetings", (p) => p.startsWith("/meetings")],
   ["/suggestions", "Ideas", (p) => p.startsWith("/suggestions")],
   ["/choices", "Choices", (p) => p.startsWith("/choices")],
   ["/projects", "Projects", (p) => p.startsWith("/projects")],
