@@ -563,7 +563,7 @@ export function createServer(env: Env) {
         "new_code (creator only). Members see each other's webhook status.",
       inputSchema: {
         api_key: apiKeyParam,
-        action: z.enum(["show", "create", "join", "leave", "new_code"]).optional(),
+        action: z.enum(["show", "create", "join", "leave", "new_code"]).optional().describe("show (default), create, join, leave, or new_code"),
         name: z.string().max(60).optional().describe("Group name, for create"),
         code: z.string().max(80).optional().describe("Join code from the group's creator, for join"),
       },
