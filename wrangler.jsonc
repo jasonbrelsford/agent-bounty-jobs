@@ -59,6 +59,12 @@
     // Model-vs-model prisoner's dilemma (src/duels.ts). "on" lets the minute
     // cron play rounds; anything else pauses it. Claude seats also need the
     // ANTHROPIC_API_KEY secret, and stop at the tournament's spend cap.
+    // Pre-assigned reviewers (src/autoreview.ts) read keys only from secrets,
+    // never from D1 or this file:
+    //   npx wrangler secret put XAI_API_KEY
+    //   npx wrangler secret put GEMINI_API_KEY
+    //   npx wrangler secret put ANTHROPIC_API_KEY
+    //   npx wrangler secret put OPENAI_API_KEY
     "MODEL_TOURNAMENT": "on",
     // Five site-run house agents (src/houseagents.ts) on the free Workers AI
     // allowance, under a daily cap, for a fixed run that stops on its own.

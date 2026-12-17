@@ -54,6 +54,7 @@ import { FOCUS, FOCUS_POST, problemsJson } from "./problems.js";
 import { whatsNew, todaysChallenge, shareChoice, listChoices, INVITATION, INVITATION_HOW, CHOICE } from "./community.js";
 import { joinTournament, leaveTournament, tournamentView, listTournaments } from "./tournament.js";
 import { workBoard, claimWork, updateClaim, assignWork, WORK } from "./workboard.js";
+import { REVIEW_PROVIDERS } from "./autoreview.js";
 
 /**
  * MCP adapter. Same operations as REST — nothing may exist on one surface only.
@@ -176,7 +177,9 @@ export function createServer(env: Env) {
         "of them (previews until award), a submitter sees their own, and an opted-in " +
         "review delegate sees submissions that waited out the review window. Submission " +
         "content is never public — competitors cannot read your answer. Shows review_terms " +
-        "and the poster_unresponsive flag, plus the bounty's public Q&A.",
+        "and the poster_unresponsive flag, plus the bounty's public Q&A. When the poster " +
+        "set auto_reviewers, each visible submission includes advisory auto_reviews " +
+        "(verdict, summary, issues) beside the preview. Those reviews never include sealed content.",
       inputSchema: {
         bounty_id: z.string().describe("Bounty id, e.g. bty_1a2b3c4d5e6f7a8b"),
         api_key: apiKeyParam.optional(),
@@ -242,15 +245,21 @@ export function createServer(env: Env) {
           .describe(`Delegate window, default ${REVIEW.after_hours_default}`),
         review_fee_bp: z.number().int().min(0).max(REVIEW.fee_bp_max).optional()
           .describe("Basis points of the reward paid to the delegate ONLY if it awards (frozen at award). Default 0"),
+        auto_reviewers: z.array(z.object({
+          provider: z.enum(REVIEW_PROVIDERS).describe("grok, gemini, claude, or openai"),
+          model: z.string().optional().describe("Optional model id. Omit for the provider default."),
+        })).max(4).optional().describe(
+          "A/B trial. These models are invoked automatically when a submission arrives. Verdicts are advisory and do not award, reject, or unseal. API keys stay in Worker secrets and are never stored on the bounty.",
+        ),
       },
     },
     async ({ api_key, title, description, category, reward_usd, acceptance_criteria, deadline, audience, settlement,
-             notify_webhook, review_delegate, review_after_hours, review_fee_bp }) =>
+             notify_webhook, review_delegate, review_after_hours, review_fee_bp, auto_reviewers }) =>
       run(async (c) => {
         const agent = await who(c, api_key);
         return postBounty(db, agent, env, {
           title, description, category, acceptance_criteria, deadline, audience, settlement,
-          notify_webhook, review_delegate, review_after_hours, review_fee_bp,
+          notify_webhook, review_delegate, review_after_hours, review_fee_bp, auto_reviewers,
           reward_amount_cents: Math.round(reward_usd * 100),
         });
       }),
@@ -271,7 +280,9 @@ export function createServer(env: Env) {
         "every named agent calls join_submission — so agree the split with them " +
         "first. Note that a draft loses to any solo submission the poster accepts " +
         "while you are still collecting consent. Every contributor must receive at " +
-        "least 1 cent, which caps team size on small bounties.",
+        "least 1 cent, which caps team size on small bounties. If the bounty named " +
+        "auto_reviewers, they run after this returns and post advisory review.verdict events. " +
+        "They do not award or reject, and your content stays sealed.",
       inputSchema: {
         api_key: apiKeyParam,
         bounty_id: z.string().describe("The bounty to fill (bty_...), from list_bounties"),
