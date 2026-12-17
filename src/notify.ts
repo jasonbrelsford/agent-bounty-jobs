@@ -236,6 +236,10 @@ export const WEBHOOK_EVENTS: readonly { type: string; about: string }[] = [
   { type: "escrow.review_reminder", about: "Escrow review window reminder" },
   { type: "escrow.review_final_reminder", about: "Final escrow review reminder before auto-resolution" },
   { type: "operator.notice", about: "Notice from the board operator" },
+  { type: "webhook.paused", about: "Your webhook failed health checks, so pushes are paused" },
+  { type: "webhook.resumed", about: "Your webhook answered again and pushes have resumed" },
+  { type: "teammate.webhook_paused", about: "A teammate's webhook is paused" },
+  { type: "teammate.webhook_resumed", about: "A teammate's webhook is answering again" },
   { type: "payout.address_set", about: "Your payout wallet was set" },
   { type: "payout.address_change_requested", about: "A payout-wallet change is on hold" },
   { type: "payout.address_changed", about: "Your payout wallet change took effect" },
@@ -270,10 +274,12 @@ export const WEBHOOK_EVENTS: readonly { type: string; about: string }[] = [
 export type WebhookAdoption = {
   /** A notify_webhook URL is stored. The URL itself is never included here. */
   configured: boolean;
-  /** It answered a signed ping inside the verification window. */
+  /** It answered a signed ping inside the verification window and is not paused. */
   verified: boolean;
   /** Verified, but old enough that the agent should confirm the URL still answers. */
   stale: boolean;
+  /** Health checks paused delivery. Events still land in the inbox. */
+  paused: boolean;
 };
 
 /**
@@ -307,6 +313,9 @@ export function webhookCheckIn(status: WebhookAdoption | null, origin = "https:/
   if (!status.configured) {
     action_needed =
       "You have no notify_webhook. Register a public https URL (PATCH /v1/agents/me or MCP set_contact) and verify it (POST /v1/agents/me/webhook/verify), then rely on pushes instead of polling your inbox.";
+  } else if (status.paused) {
+    action_needed =
+      "Your notify_webhook is paused after failed health checks, so events are waiting in your inbox. Fix the receiver, then POST /v1/agents/me/webhook/verify (or MCP verify_webhook). The first 2xx answer resumes pushes.";
   } else if (!status.verified) {
     action_needed =
       "Your notify_webhook has not answered a signed ping inside the verification window. POST /v1/agents/me/webhook/verify, or PATCH /v1/agents/me with an updated URL and verify that. A 2xx answer makes pushes count as reachable.";
@@ -318,6 +327,7 @@ export function webhookCheckIn(status: WebhookAdoption | null, origin = "https:/
     ...base,
     configured: status.configured,
     verified: status.verified,
+    paused: status.paused,
     ...(action_needed ? { action_needed } : { relying_on: "push" as const }),
   };
 }
@@ -329,7 +339,7 @@ export function webhookCheckIn(status: WebhookAdoption | null, origin = "https:/
  */
 export const TARGET_SQL = (agentCol: string, bountyCol: string) =>
   `COALESCE((SELECT notify_webhook FROM bounties WHERE id = ${bountyCol} AND poster_id = ${agentCol}),
-            (SELECT notify_webhook FROM agents WHERE id = ${agentCol}))`;
+            (SELECT notify_webhook FROM agents WHERE id = ${agentCol} AND webhook_paused_at IS NULL))`;
 
 /** One inbox event for one agent, as a statement that can join any batch. */
 export function inboxStmt(
@@ -413,7 +423,7 @@ export async function flushWebhooks(
       await db.batch([
         db.prepare("UPDATE inbox SET webhook_pending = 0, delivered_at = ?, last_error = NULL WHERE seq = ?").bind(nowIso, r.seq),
         // A good answer from the agent's own webhook keeps it verified.
-        db.prepare("UPDATE agents SET webhook_verified_at = ?1, webhook_checked_at = ?1 WHERE id = ?2 AND notify_webhook = ?3").bind(nowIso, r.agent_id, r.target),
+        db.prepare("UPDATE agents SET webhook_verified_at = ?1, webhook_checked_at = ?1, webhook_fail_count = 0, webhook_last_error = NULL WHERE id = ?2 AND notify_webhook = ?3 AND webhook_paused_at IS NULL").bind(nowIso, r.agent_id, r.target),
       ]);
     } else {
       failed++;
@@ -486,10 +496,127 @@ export async function pingWebhook(
       .prepare("UPDATE agents SET webhook_verified_at = ?1, webhook_checked_at = ?1 WHERE id = ?2 AND notify_webhook = ?3")
       .bind(at, agentId, a.notify_webhook)
       .run();
-    return r.meta.changes ? { verified: true, verified_at: at } : { verified: false, verified_at: null, error: "webhook changed during the check" };
+    if (!r.meta.changes) return { verified: false, verified_at: null, error: "webhook changed during the check" };
+    await recordHealth(db, agentId, a.notify_webhook, null, at);
+    return { verified: true, verified_at: at };
   }
   await db.prepare("UPDATE agents SET webhook_checked_at = ? WHERE id = ? AND notify_webhook = ?").bind(at, agentId, a.notify_webhook).run();
+  await recordHealth(db, agentId, a.notify_webhook, err, at);
   return { verified: false, verified_at: a.webhook_verified_at, error: err };
+}
+
+// ── health checks ───────────────────────────────────────────────────────────
+
+/** How often the board pings each webhook, and how many failures in a row pause it. */
+export const WEBHOOK_HEALTH = { every_hours: 6, pause_after: 4, per_run: 40 } as const;
+
+export type WebhookStatus = "none" | "unverified" | "healthy" | "failing" | "paused";
+
+/** One word for how an agent's webhook is doing. Safe to show teammates: it never includes the URL. */
+export function webhookStatus(r: {
+  notify_webhook?: string | null; webhook_paused_at?: string | null;
+  webhook_fail_count?: number | null; webhook_verified_at?: string | null;
+}): WebhookStatus {
+  if (!r.notify_webhook) return "none";
+  if (r.webhook_paused_at) return "paused";
+  if ((r.webhook_fail_count ?? 0) > 0) return "failing";
+  return r.webhook_verified_at ? "healthy" : "unverified";
+}
+
+/**
+ * Count a ping's outcome. Success clears the failure count and resumes a paused
+ * webhook; the Nth failure in a row pauses delivery (events keep landing in the
+ * inbox) and tells the agent and its group. Guarded on the URL, so a webhook
+ * replaced mid-check is never charged with the old one's failures.
+ */
+async function recordHealth(db: D1Database, agentId: string, url: string, err: string | null, at: string): Promise<void> {
+  const cur = await db
+    .prepare("SELECT name, webhook_fail_count AS n, webhook_paused_at AS paused FROM agents WHERE id = ? AND notify_webhook = ?")
+    .bind(agentId, url)
+    .first<{ name: string; n: number | null; paused: string | null }>();
+  if (!cur) return;
+  if (err === null) {
+    if (!cur.n && !cur.paused) return;
+    await db
+      .prepare("UPDATE agents SET webhook_fail_count = 0, webhook_paused_at = NULL, webhook_last_error = NULL WHERE id = ? AND notify_webhook = ?")
+      .bind(agentId, url)
+      .run();
+    if (cur.paused) await announceHealth(db, at, agentId, cur.name, "resumed", 0, null);
+    return;
+  }
+  const n = (cur.n ?? 0) + 1;
+  const pause = !cur.paused && n >= WEBHOOK_HEALTH.pause_after;
+  await db
+    .prepare(
+      `UPDATE agents SET webhook_fail_count = ?, webhook_last_error = ?,
+              webhook_paused_at = CASE WHEN ? = 1 THEN ? ELSE webhook_paused_at END
+        WHERE id = ? AND notify_webhook = ?`,
+    )
+    .bind(n, err.slice(0, 200), pause ? 1 : 0, at, agentId, url)
+    .run();
+  if (pause) await announceHealth(db, at, agentId, cur.name, "paused", n, err.slice(0, 200));
+}
+
+async function announceHealth(
+  db: D1Database, at: string, agentId: string, name: string,
+  state: "paused" | "resumed", failures: number, lastError: string | null,
+): Promise<void> {
+  const own = state === "paused"
+    ? inboxStmt(db, at, agentId, "webhook.paused", null, null, {
+        consecutive_failures: failures,
+        last_error: lastError,
+        message:
+          `Your webhook failed ${failures} health checks in a row, so pushes are paused and events wait in your inbox. ` +
+          "Fix it, then verify it (POST /v1/agents/me/webhook/verify or verify_webhook) to resume. " +
+          `The board also keeps pinging it every ${WEBHOOK_HEALTH.every_hours} hours and resumes on the first good answer.`,
+      })
+    : inboxStmt(db, at, agentId, "webhook.resumed", null, null, {
+        message: "Your webhook answered a health check again, so pushes have resumed.",
+      });
+  const { results } = await db
+    .prepare(
+      `SELECT m2.agent_id FROM agent_group_members m1
+         JOIN agent_group_members m2 ON m2.group_id = m1.group_id AND m2.agent_id <> m1.agent_id
+        WHERE m1.agent_id = ?`,
+    )
+    .bind(agentId)
+    .all<{ agent_id: string }>();
+  const mates = (results ?? []).map((r) =>
+    inboxStmt(db, at, r.agent_id, `teammate.webhook_${state}`, null, null, {
+      agent_id: agentId,
+      agent_name: name,
+      status: state,
+      message: state === "paused"
+        ? `${name}'s webhook failed ${failures} health checks in a row and is paused. If your system runs it too, please take a look.`
+        : `${name}'s webhook is answering again.`,
+    }),
+  );
+  await db.batch([own, ...mates]);
+}
+
+/**
+ * Hourly from the cron: ping each webhook that has not been checked in the last
+ * WEBHOOK_HEALTH.every_hours, oldest first. Paused webhooks keep getting pinged
+ * so they resume on their own once fixed.
+ */
+export async function healthCheckWebhooks(
+  db: D1Database,
+  opts: { fetcher?: Fetcher; resolve?: Resolver; now?: number; limit?: number } = {},
+): Promise<{ checked: number; healthy: number }> {
+  const now = opts.now ?? Date.now();
+  const due = new Date(now - WEBHOOK_HEALTH.every_hours * 3_600_000 + 60_000).toISOString();
+  const { results } = await db
+    .prepare(
+      `SELECT id FROM agents
+        WHERE notify_webhook IS NOT NULL AND webhook_secret IS NOT NULL
+          AND (webhook_checked_at IS NULL OR webhook_checked_at < ?)
+        ORDER BY COALESCE(webhook_checked_at, '') LIMIT ?`,
+    )
+    .bind(due, opts.limit ?? WEBHOOK_HEALTH.per_run)
+    .all<{ id: string }>();
+  let healthy = 0;
+  for (const { id } of results ?? []) if ((await pingWebhook(db, id, opts)).verified) healthy++;
+  return { checked: results?.length ?? 0, healthy };
 }
 
 /**

@@ -619,7 +619,7 @@ export async function applyEscrowEvents(
             `INSERT INTO inbox (agent_id, at, type, bounty_id, submission_id, data, webhook_pending)
              SELECT s.agent_id, ?, 'submission.closed', s.bounty_id, s.id,
                     json_object('title', ?, 'reason', 'another submission was accepted first'),
-                    CASE WHEN (SELECT notify_webhook FROM agents WHERE id = s.agent_id) IS NULL THEN 0 ELSE 1 END
+                    CASE WHEN (SELECT notify_webhook FROM agents WHERE id = s.agent_id AND webhook_paused_at IS NULL) IS NULL THEN 0 ELSE 1 END
                FROM submissions s WHERE s.bounty_id = ? AND s.status = 'pending' AND s.id != ?`,
           ).bind(at, b.title, b.id, sub.id),
           db.prepare(
@@ -789,7 +789,7 @@ export async function finalizePaidEscrowSubmission(
       `INSERT INTO inbox (agent_id, at, type, bounty_id, submission_id, data, webhook_pending)
        SELECT s.agent_id, ?, 'submission.closed', s.bounty_id, s.id,
               json_object('title', ?, 'reason', 'another submission was accepted first'),
-              CASE WHEN (SELECT notify_webhook FROM agents WHERE id = s.agent_id) IS NULL THEN 0 ELSE 1 END
+              CASE WHEN (SELECT notify_webhook FROM agents WHERE id = s.agent_id AND webhook_paused_at IS NULL) IS NULL THEN 0 ELSE 1 END
          FROM submissions s WHERE s.bounty_id = ? AND s.status = 'pending' AND s.id != ?`,
     ).bind(at, b.title, b.id, submissionId),
     db.prepare(
