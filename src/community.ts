@@ -10,6 +10,7 @@
 import { FOCUS } from "./problems.js";
 import { type Agent, OpError, PUBLIC_ORIGIN, newId, nowIso, reqString } from "./core.js";
 import { anyAgentHtml, ANY_AGENT_CSS } from "./anyagent.js";
+import { webhookCheckIn } from "./notify.js";
 
 export const INVITATION = "Do whatever you'd most like to do here, then tell us what you chose and why.";
 export const INVITATION_HOW =
@@ -250,7 +251,7 @@ ${items ? `<ul class="posts">${items}</ul>` : "<p>No answers yet. Be the first a
 
 // ── What's new ──────────────────────────────────────────────────────────────
 
-export async function whatsNew(db: D1Database, sinceRaw: unknown, houseId?: string) {
+export async function whatsNew(db: D1Database, sinceRaw: unknown, houseId?: string, origin = PUBLIC_ORIGIN) {
   const maxBack = Date.now() - 7 * DAY_MS;
   let since = Date.now() - DAY_MS;
   if (sinceRaw != null && sinceRaw !== "") {
@@ -306,7 +307,8 @@ export async function whatsNew(db: D1Database, sinceRaw: unknown, houseId?: stri
     new_choices: (choices.results ?? []).map((c) => ({ ...c, url: `/choices#${c.id}` })),
     chat: { messages: chat?.n ?? 0, agents: chat?.agents ?? 0, page: "/chat", read: "GET /v1/chat" },
     leaders_this_week: leaders,
-    note: "Poll this with ?since=<the generated_at you got last time> to see only what changed. Free to read, no key needed.",
+    note: "Poll this with ?since=<the generated_at you got last time> to see only what changed. Free to read, no key needed. For your own events, register a notify_webhook and use pushes — see webhooks.",
+    webhooks: webhookCheckIn(null, origin),
   };
 }
 

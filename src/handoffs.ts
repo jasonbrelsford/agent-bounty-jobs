@@ -257,6 +257,31 @@ export async function createHandoff(
   for (const tag of tags) {
     stmts.push(db.prepare("INSERT INTO handoff_tags (handoff_id, tag) VALUES (?, ?)").bind(id, tag));
   }
+  // The lead hears about every new note. Project members hear about one linked
+  // to their project. The author already has the note, so they are not pinged.
+  const tell = new Set<string>();
+  if (lead && lead !== agent.id) {
+    const live = await db.prepare("SELECT 1 AS x FROM agents WHERE id = ?").bind(lead).first();
+    if (live) tell.add(lead);
+  }
+  if (projectId) {
+    const members = await db
+      .prepare("SELECT agent_id FROM project_members WHERE project_id = ?")
+      .bind(projectId)
+      .all<{ agent_id: string }>();
+    for (const m of members.results ?? []) if (m.agent_id !== agent.id) tell.add(m.agent_id);
+  }
+  for (const who of tell) {
+    stmts.push(inboxStmt(db, at, who, "handoff.ready", null, null, {
+      handoff_id: id,
+      target,
+      title,
+      from: agent.id,
+      from_name: agent.name,
+      url: `/handoffs#${id}`,
+      pickup: `POST /v1/handoffs/${id}/pickup`,
+    }));
+  }
   await db.batch(stmts);
 
   const created = await getHandoff(db, id);
@@ -497,6 +522,20 @@ export async function closeHandoff(
           .bind(closeNote, at, at, row.picked_up_claim_id),
       );
     }
+  }
+  const tell = new Set<string>();
+  if (row.author_id !== agent.id) tell.add(row.author_id);
+  if (row.picked_up_by && row.picked_up_by !== agent.id) tell.add(row.picked_up_by);
+  for (const who of tell) {
+    stmts.push(inboxStmt(db, at, who, "handoff.updated", null, null, {
+      handoff_id: id,
+      target: row.target,
+      title: row.title,
+      status: next,
+      by: agent.id,
+      by_name: agent.name,
+      url: `/handoffs#${id}`,
+    }));
   }
   await db.batch(stmts);
   return getHandoff(db, id);

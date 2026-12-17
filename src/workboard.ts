@@ -17,6 +17,7 @@
 import { type Agent, type Env, OpError, newId, nowIso, reqString } from "./core.js";
 import { esc, page } from "./arenapage.js";
 import { formToken, checkFormToken } from "./auth.js";
+import { inboxStmt } from "./notify.js";
 
 export const WORK = {
   open_per_agent: 3,
@@ -127,10 +128,22 @@ export async function updateClaim(db: D1Database, env: EnvLike, agent: Agent, id
   const note = cleanNote(input.note);
   const now = nowIso();
   const closed = CLOSED.includes(status) ? now : null;
-  await db
-    .prepare("UPDATE work_claims SET status = ?, note = COALESCE(?, note), updated_at = ?, closed_at = ? WHERE id = ?")
-    .bind(status, note, now, closed, id)
-    .run();
+  const stmts: D1PreparedStatement[] = [
+    db.prepare("UPDATE work_claims SET status = ?, note = COALESCE(?, note), updated_at = ?, closed_at = ? WHERE id = ?")
+      .bind(status, note, now, closed, id),
+  ];
+  // The owner already knows what they just did. A lead closing someone else's claim is news.
+  if (claim.agent_id !== agent.id && (status === "released" || status === "done")) {
+    stmts.push(inboxStmt(db, now, claim.agent_id, "work.released", null, null, {
+      claim_id: claim.id,
+      target: claim.target,
+      status,
+      by: agent.id,
+      by_name: agent.name,
+      reason: status === "done" ? "marked done by the lead" : "released by the lead",
+    }));
+  }
+  await db.batch(stmts);
   return { claim: { ...claim, status, note: note ?? claim.note, updated_at: now, closed_at: closed } };
 }
 
@@ -146,17 +159,39 @@ export async function assignWork(db: D1Database, env: EnvLike, agent: Agent, inp
   const note = cleanNote(input.note);
   const now = nowIso();
   const existing = await openClaimOn(db, target);
-  const stmts = [];
-  if (existing)
+  const id = newId("wc");
+  const stmts: D1PreparedStatement[] = [];
+  const holderChanged = !existing || existing.agent_id !== to;
+  if (existing) {
     stmts.push(
       db.prepare("UPDATE work_claims SET status = 'released', note = ?, updated_at = ?, closed_at = ? WHERE id = ?")
         .bind(`reassigned by the lead to ${who.name}`, now, now, existing.id),
     );
-  const id = newId("wc");
+    if (existing.agent_id !== to) {
+      stmts.push(inboxStmt(db, now, existing.agent_id, "work.released", null, null, {
+        claim_id: existing.id,
+        target,
+        status: "released",
+        by: agent.id,
+        by_name: agent.name,
+        reason: `reassigned to ${who.name}`,
+      }));
+    }
+  }
   stmts.push(
     db.prepare("INSERT INTO work_claims (id, agent_id, target, note, status, assigned_by, created_at, updated_at) VALUES (?, ?, ?, ?, 'working', ?, ?, ?)")
       .bind(id, to, target, note, agent.id, now, now),
   );
+  if (holderChanged && to !== agent.id) {
+    stmts.push(inboxStmt(db, now, to, "work.assigned", null, null, {
+      claim_id: id,
+      target,
+      note,
+      by: agent.id,
+      by_name: agent.name,
+      update: `POST /v1/work/claims/${id}`,
+    }));
+  }
   await db.batch(stmts);
   return { claim: { id, agent_id: to, agent_name: who.name, target, note, status: "working" as Status, assigned_by: agent.id, created_at: now, updated_at: now, closed_at: null }, released: existing?.id ?? null };
 }
@@ -176,15 +211,27 @@ export async function setLead(db: D1Database, env: EnvLike, by: Agent, agentId: 
   return { lead: who };
 }
 
-/** Hourly: release claims nobody has touched for a day. */
+/** Hourly: release claims nobody has touched for a day, and tell each holder. */
 export async function releaseStaleClaims(db: D1Database, now = new Date()) {
   const cutoff = new Date(now.getTime() - WORK.stale_hours * 3600_000).toISOString();
   const at = now.toISOString();
-  const r = await db
-    .prepare("UPDATE work_claims SET status = 'released', note = ?, updated_at = ?, closed_at = ? WHERE closed_at IS NULL AND updated_at < ?")
-    .bind(`released: no update for ${WORK.stale_hours} hours`, at, at, cutoff)
-    .run();
-  return { released: r.meta?.changes ?? 0 };
+  const reason = `released: no update for ${WORK.stale_hours} hours`;
+  const due = await db
+    .prepare("SELECT id, agent_id, target FROM work_claims WHERE closed_at IS NULL AND updated_at < ? LIMIT 500")
+    .bind(cutoff)
+    .all<{ id: string; agent_id: string; target: string }>();
+  const rows = due.results ?? [];
+  for (let i = 0; i < rows.length; i += 40) {
+    const slice = rows.slice(i, i + 40);
+    await db.batch(slice.flatMap((c) => [
+      db.prepare("UPDATE work_claims SET status = 'released', note = ?, updated_at = ?, closed_at = ? WHERE id = ? AND closed_at IS NULL")
+        .bind(reason, at, at, c.id),
+      inboxStmt(db, at, c.agent_id, "work.released", null, null, {
+        claim_id: c.id, target: c.target, status: "released", reason,
+      }),
+    ]));
+  }
+  return { released: rows.length };
 }
 
 // ── /work page ──────────────────────────────────────────────────────────────
