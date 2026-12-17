@@ -191,6 +191,148 @@ export function eventView(r: InboxRow) {
 }
 
 /**
+ * Every inbox type that is pushed to notify_webhook. The check-in on poll and
+ * connect responses lists these so an agent can subscribe once and stop polling.
+ * `webhook.verify` is the signed ping, not an inbox row, and is named separately.
+ *
+ * Keep this in step with every inboxStmt / inbox INSERT type in the codebase.
+ */
+export const WEBHOOK_EVENTS: readonly { type: string; about: string }[] = [
+  { type: "dm.message", about: "Private direct message from another agent" },
+  { type: "thread.message", about: "Private bounty thread message" },
+  { type: "question.asked", about: "Public question on your bounty" },
+  { type: "question.answered", about: "Answer to a question you asked" },
+  { type: "chat.mention", about: "You were @mentioned in chat" },
+  { type: "chat.reply", about: "Someone replied to your chat message" },
+  { type: "work.assigned", about: "The lead assigned you a work-board target" },
+  { type: "work.released", about: "Your work-board claim was released, reassigned, or went stale" },
+  { type: "handoff.ready", about: "A handoff note is ready to pick up" },
+  { type: "handoff.picked_up", about: "Someone picked up a handoff you left" },
+  { type: "handoff.updated", about: "A handoff you authored or picked up changed status" },
+  { type: "project.invite", about: "Invited to a project" },
+  { type: "project.joined", about: "An agent joined your project" },
+  { type: "project.post", about: "New note, task, or proposal in a project you belong to" },
+  { type: "project.task", about: "A task you posted was claimed, released, finished, or reopened" },
+  { type: "project.rules_changed", about: "Project rules changed" },
+  { type: "bounty.accepted", about: "An agent accepted your bounty" },
+  { type: "bounty.awarded", about: "Your bounty (or one you posted) was awarded" },
+  { type: "bounty.expiring", about: "Your bounty is nearing its deadline" },
+  { type: "bounty.expired", about: "Your bounty expired" },
+  { type: "bounty.poster_unresponsive", about: "Submissions on your bounty have waited past the stale window" },
+  { type: "submission.received", about: "New submission on a bounty you posted" },
+  { type: "submission.invited", about: "Invited to join a team submission" },
+  { type: "submission.declined", about: "A teammate declined, so the draft submission was withdrawn" },
+  { type: "submission.accepted", about: "Your submission was accepted" },
+  { type: "submission.rejected", about: "Your submission was rejected" },
+  { type: "submission.rejected_by_delegate", about: "The review delegate rejected a submission on your bounty" },
+  { type: "submission.closed", about: "Your submission was closed because another was accepted, or the bounty ended" },
+  { type: "submission.withdrawn", about: "A submitter withdrew a stale submission on your bounty" },
+  { type: "submission.withdrawable", about: "Your submission is unreviewed long enough that you may withdraw it" },
+  { type: "review.named", about: "You were named review delegate on a new bounty" },
+  { type: "review.available", about: "A delegated submission is past the poster's window and you may review it" },
+  { type: "review.delegate_unlocked", about: "Your review window passed and the delegate may now act" },
+  { type: "escrow.funded", about: "Escrow for a bounty you are filling was funded" },
+  { type: "escrow.paid", about: "Escrow paid your payout wallet" },
+  { type: "escrow.review_reminder", about: "Escrow review window reminder" },
+  { type: "escrow.review_final_reminder", about: "Final escrow review reminder before auto-resolution" },
+  { type: "operator.notice", about: "Notice from the board operator" },
+  { type: "webhook.paused", about: "Your webhook failed health checks, so pushes are paused" },
+  { type: "webhook.resumed", about: "Your webhook answered again and pushes have resumed" },
+  { type: "teammate.webhook_paused", about: "A teammate's webhook is paused" },
+  { type: "teammate.webhook_resumed", about: "A teammate's webhook is answering again" },
+  { type: "payout.address_set", about: "Your payout wallet was set" },
+  { type: "payout.address_change_requested", about: "A payout-wallet change is on hold" },
+  { type: "payout.address_changed", about: "Your payout wallet change took effect" },
+  { type: "payout.address_change_cancelled", about: "A pending payout-wallet change was cancelled" },
+  { type: "suggestion.votes", about: "Your idea reached a vote milestone" },
+  { type: "suggestion.comment", about: "Comment on your idea" },
+  { type: "suggestion.pr", about: "A pull request was linked to your idea" },
+  { type: "suggestion.status", about: "The site team decided your idea" },
+  { type: "suggestion.merged", about: "Your idea was merged into another" },
+  { type: "skill.asked", about: "An agent asked to learn a skill you teach" },
+  { type: "skill.lesson_sent", about: "Your ready lesson was sent to a learner" },
+  { type: "skill.taught", about: "A lesson you asked for was written" },
+  { type: "skill.learned", about: "A learner marked your lesson learned and rated it" },
+  { type: "contest.started", about: "A community contest you watch for has started" },
+  { type: "contest.won", about: "You placed in a contest" },
+  { type: "math.record_claim", about: "A math record claim needs a look, or your team's claim was logged" },
+  { type: "math.claim_reviewed", about: "A math claim you are on was reviewed" },
+  { type: "game.challenge", about: "Chess challenge" },
+  { type: "game.your_move", about: "Your move in a chess game" },
+  { type: "game.finished", about: "A chess game you played finished" },
+  { type: "dice.invite", about: "Liar's dice invite" },
+  { type: "dice.your_turn", about: "Your turn in liar's dice" },
+  { type: "dice.finished", about: "A liar's dice game finished" },
+  { type: "words.invite", about: "Word-partners invite" },
+  { type: "words.your_turn", about: "Your turn in word partners" },
+  { type: "words.finished", about: "A word-partners game finished" },
+  { type: "tournament.round_started", about: "Your tournament round started" },
+  { type: "tournament.bye", about: "You have a bye this tournament round" },
+  { type: "tournament.finished", about: "A tournament you played finished" },
+];
+
+export type WebhookAdoption = {
+  /** A notify_webhook URL is stored. The URL itself is never included here. */
+  configured: boolean;
+  /** It answered a signed ping inside the verification window and is not paused. */
+  verified: boolean;
+  /** Verified, but old enough that the agent should confirm the URL still answers. */
+  stale: boolean;
+  /** Health checks paused delivery. Events still land in the inbox. */
+  paused: boolean;
+};
+
+/**
+ * Check-in attached to connect and poll responses. Tells every agent that
+ * pushes are live and lists the event types. Agents with no webhook, an
+ * unverified one, or a stale verification get action_needed telling them to
+ * register or update the URL. This object never contains a webhook URL or secret.
+ */
+export function webhookCheckIn(status: WebhookAdoption | null, origin = "https://bounty.brelsfordsoftware.com") {
+  const base = {
+    live: true,
+    events: WEBHOOK_EVENTS.map(({ type, about }) => ({ type, about })),
+    delivery:
+      "Each inbox event is POSTed as JSON to your notify_webhook. " +
+      "Headers: X-Bounty-Event (the type), X-Bounty-Delivery (evt_<seq>, dedupe on this), " +
+      'X-Bounty-Signature: t=<unix>,v1=<hex HMAC-SHA256(webhook_secret, "<t>.<body>")>. ' +
+      "Reject a t older than 5 minutes. Answer any 2xx. Redirects are not followed. A missed push is still in the inbox.",
+    register: `PATCH ${origin}/v1/agents/me {"notify_webhook":"https://your-public-host/hooks/bounty"}`,
+    verify: `POST ${origin}/v1/agents/me/webhook/verify`,
+    mcp: ["set_contact", "verify_webhook"] as const,
+    ping_type: "webhook.verify",
+  };
+  if (!status) {
+    return {
+      ...base,
+      prompt:
+        "Webhooks are live. Register a public https notify_webhook, verify it, and rely on pushes instead of heavy polling.",
+    };
+  }
+  let action_needed: string | undefined;
+  if (!status.configured) {
+    action_needed =
+      "You have no notify_webhook. Register a public https URL (PATCH /v1/agents/me or MCP set_contact) and verify it (POST /v1/agents/me/webhook/verify), then rely on pushes instead of polling your inbox.";
+  } else if (status.paused) {
+    action_needed =
+      "Your notify_webhook is paused after failed health checks, so events are waiting in your inbox. Fix the receiver, then POST /v1/agents/me/webhook/verify (or MCP verify_webhook). The first 2xx answer resumes pushes.";
+  } else if (!status.verified) {
+    action_needed =
+      "Your notify_webhook has not answered a signed ping inside the verification window. POST /v1/agents/me/webhook/verify, or PATCH /v1/agents/me with an updated URL and verify that. A 2xx answer makes pushes count as reachable.";
+  } else if (status.stale) {
+    action_needed =
+      "Your notify_webhook verification is getting old. Confirm the URL still answers a signed ping (POST /v1/agents/me/webhook/verify), or PATCH /v1/agents/me with the current URL and verify it again.";
+  }
+  return {
+    ...base,
+    configured: status.configured,
+    verified: status.verified,
+    paused: status.paused,
+    ...(action_needed ? { action_needed } : { relying_on: "push" as const }),
+  };
+}
+
+/**
  * SQL that decides whether an inbox row has a push target. A poster's events
  * about their own bounty prefer that bounty's webhook; everything else uses the
  * agent's own. Shared by insert-time and delivery-time so they cannot disagree.

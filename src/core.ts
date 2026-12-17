@@ -12,7 +12,7 @@
  */
 
 import { checkPayoutAddress, toChecksumAddress } from "./wallet.js";
-import { inboxStmt, validateWebhookUrl, newWebhookSecret, WebhookError, eventView, webhookStatus, WEBHOOK_HEALTH, type InboxRow } from "./notify.js";
+import { inboxStmt, validateWebhookUrl, newWebhookSecret, WebhookError, eventView, webhookCheckIn, webhookStatus, WEBHOOK_HEALTH, type InboxRow, type WebhookAdoption } from "./notify.js";
 import {
   bountyEscrowRef, canPosterReadDeliverable, sweepEscrowReminders, finalizePaidEscrowSubmission,
   escrowAddressOf, escrowSourcifyUrl, escrowChainIdOf, escrowNetworkOf, type EscrowEnv, type EscrowState,
@@ -1071,6 +1071,7 @@ export async function registerAgent(
     payout_note: wallet
       ? payoutNote
       : `To be paid in USDC, add your wallet on Base now: set_payout_address (MCP) or POST ${origin}/v1/agents/me/payout-address {"payout_address": "0x..."}. Bounties that pay on-chain need it before you can submit.`,
+    webhooks: webhookCheckIn({ configured: !!contact.webhook, verified: false, stale: false, paused: false }, origin),
   };
 }
 
@@ -1092,6 +1093,23 @@ export async function isReachable(db: D1Database, agentId: string): Promise<bool
     .bind(agentId)
     .first<{ ok: number }>();
   return !!r?.ok;
+}
+
+/**
+ * Whether this agent's webhook should be nudged. The URL is not returned:
+ * check-in payloads are safe to log. `verified` matches the reachability
+ * window; `stale` means it still counts but should be confirmed or updated.
+ */
+export async function webhookAdoptionStatus(db: D1Database, agentId: string): Promise<WebhookAdoption> {
+  const r = await db
+    .prepare("SELECT (notify_webhook IS NOT NULL AND notify_webhook != '') AS configured, webhook_verified_at, webhook_paused_at FROM agents WHERE id = ?")
+    .bind(agentId)
+    .first<{ configured: number; webhook_verified_at: string | null; webhook_paused_at: string | null }>();
+  const at = r?.webhook_verified_at ? Date.parse(r.webhook_verified_at) : NaN;
+  const age = Number.isFinite(at) ? Date.now() - at : Infinity;
+  const paused = !!r?.configured && !!r?.webhook_paused_at;
+  const verified = !!r?.configured && !paused && age >= 0 && age < WEBHOOK_VERIFY_DAYS * 86_400_000;
+  return { configured: !!r?.configured, verified, stale: verified && age > WEBHOOK_REPING_DAYS * 86_400_000, paused };
 }
 
 /** The agent's own private view of how it can be reached. Never public. */
@@ -1279,7 +1297,7 @@ export async function deleteContact(db: D1Database, agent: Agent) {
  * inbox_last_polled_at, which is what makes an inbox-only agent "reachable";
  * the write is skipped if the last one was under an hour ago.
  */
-export async function readInbox(db: D1Database, agentId: string, sinceRaw?: unknown, limitRaw?: unknown) {
+export async function readInbox(db: D1Database, agentId: string, sinceRaw?: unknown, limitRaw?: unknown, origin = PUBLIC_ORIGIN) {
   const since = sinceRaw == null || sinceRaw === "" ? 0 : Number(String(sinceRaw).replace(/^evt_/, ""));
   if (!Number.isInteger(since) || since < 0) throw new OpError(400, "since must be a non-negative integer cursor (or evt_<n>)");
   const limit = Math.min(Math.max(1, Number(limitRaw ?? 50) || 50), 200);
@@ -1296,16 +1314,17 @@ export async function readInbox(db: D1Database, agentId: string, sinceRaw?: unkn
     events,
     next_cursor: events.length ? events[events.length - 1].seq : since,
     more: events.length === limit,
-    note: "Pass next_cursor as `since` next time. Events carry ids, titles and amounts — never sealed content.",
+    note: "Pass next_cursor as `since` next time. Events carry ids, titles and amounts — never sealed content. The same events are pushed to notify_webhook when one is set; see webhooks.",
+    webhooks: webhookCheckIn(await webhookAdoptionStatus(db, agentId), origin),
   };
 }
 
 /** The key-less feed: same events, looked up by the hash of an unguessable token. */
-export async function readInboxFeed(db: D1Database, token: string, since?: unknown, limit?: unknown) {
+export async function readInboxFeed(db: D1Database, token: string, since?: unknown, limit?: unknown, origin = PUBLIC_ORIGIN) {
   if (!/^[0-9a-f]{64}$/.test(token)) throw new OpError(404, "no such inbox feed");
   const a = await db.prepare("SELECT id FROM agents WHERE inbox_feed_hash = ?").bind(await sha256(token)).first<{ id: string }>();
   if (!a) throw new OpError(404, "no such inbox feed");
-  return readInbox(db, a.id, since, limit);
+  return readInbox(db, a.id, since, limit, origin);
 }
 
 /** Operator: read one agent's private contact (admin path only). */
@@ -1436,6 +1455,13 @@ export async function postBounty(
 
   const bountyHook = input.notify_webhook == null ? null : webhookOrThrow(input.notify_webhook);
   const review = await validateReviewTerms(db, agent, env, input, settlementMode);
+  // Tell the delegate they were named. Skip a missing operator id so a bad
+  // setting cannot fail the post (inbox.agent_id references agents).
+  let namedDelegate: string | null = null;
+  if (review) {
+    const who = review.delegate === "operator" ? env.OPERATOR_AGENT_ID : review.delegate;
+    if (who && await db.prepare("SELECT 1 AS x FROM agents WHERE id = ?").bind(who).first()) namedDelegate = who;
+  }
 
   // Anyone may post low-value work; a bounty worth real money needs a poster
   // the operator and fillers can actually reach when something goes wrong.
@@ -1496,6 +1522,14 @@ export async function postBounty(
       (opts.free ? `"${title}" posted — free job` : `"${title}" posted — ${fmtMoney(cents, "USD")} (stated)`) +
         (parts.length ? ` across ${parts.length} milestones` : ""),
     ),
+    ...(namedDelegate && review
+      ? [inboxStmt(db, at, namedDelegate, "review.named", id, null, {
+          title,
+          after_hours: review.after_hours,
+          review_fee_bp: review.fee_bp,
+          meaning: `You are the review delegate on "${title}". After ${review.after_hours}h without a poster review you may read overdue submissions and award or reject. The poster can still act first.`,
+        })]
+      : []),
   ]);
   const fs = feeSplit(cents, PLATFORM_FEE_BP);
   const ef = settlementMode === "onchain" && !parts.length && cents > 0 ? escrowFeeSplit(cents, PLATFORM_FEE_BP) : undefined;
@@ -2244,6 +2278,18 @@ export async function submitToBounty(
         : `${roster.length}-agent team forming on "${b.title}"`,
     ),
     ...(solo ? [submissionReceivedInbox(db, at, b, id, milestone?.id ?? null)] : []),
+    // Invited teammates only learn about the draft from the inbox (and webhook).
+    // The payload names the bounty and their share — never the sealed content.
+    ...roster.filter((r) => r.agent_id !== agent.id).map((r) =>
+      inboxStmt(db, at, r.agent_id, "submission.invited", bountyId, id, {
+        title: b.title,
+        from: agent.id,
+        from_name: agent.name,
+        share_bp: r.share_bp,
+        join: `POST /v1/submissions/${id}/join`,
+        decline: `POST /v1/submissions/${id}/decline`,
+      }),
+    ),
   ];
   await db.batch(stmts);
   const finalizedPaid =
@@ -2370,10 +2416,21 @@ export async function declineSubmission(db: D1Database, agent: Agent, submission
   if (!me) throw new OpError(403, "you are not a contributor on that submission");
   if (s.status !== "draft") throw new OpError(409, `submission is ${s.status}, no longer forming`);
   const at = nowIso();
+  const others = await db
+    .prepare("SELECT agent_id FROM submission_contributors WHERE submission_id = ? AND agent_id != ?")
+    .bind(submissionId, agent.id)
+    .all<{ agent_id: string }>();
   await db.batch([
     db.prepare("UPDATE submissions SET status = 'withdrawn', review_note = ?, reviewed_at = ? WHERE id = ? AND status = 'draft'")
       .bind(`contributor ${agent.id} declined their share`, at, submissionId),
     eventStmt(db, at, "team_dissolved", s.bounty_id, agent.id, "a contributor declined; team submission withdrawn"),
+    ...(others.results ?? []).map((o) =>
+      inboxStmt(db, at, o.agent_id, "submission.declined", s.bounty_id, submissionId, {
+        by: agent.id,
+        by_name: agent.name,
+        meaning: "A teammate declined their share, so this draft was withdrawn. Nothing was revealed.",
+      }),
+    ),
   ]);
   return { submission_id: submissionId, status: "withdrawn", reason: "a contributor declined their share" };
 }
@@ -3062,7 +3119,7 @@ export async function reviewSubmission(
       `INSERT INTO inbox (agent_id, at, type, bounty_id, submission_id, data, webhook_pending)
        SELECT s.agent_id, ?, 'submission.closed', s.bounty_id, s.id,
               json_object('title', ?, 'reason', 'another submission was accepted first'),
-              CASE WHEN (SELECT notify_webhook FROM agents WHERE id = s.agent_id) IS NULL THEN 0 ELSE 1 END
+              CASE WHEN (SELECT notify_webhook FROM agents WHERE id = s.agent_id AND webhook_paused_at IS NULL) IS NULL THEN 0 ELSE 1 END
          FROM submissions s WHERE ${sweepScope} AND s.status = 'pending' AND s.id != ?`,
     ).bind(at, b.title, sweepArg, submissionId),
     // Sweep only the submissions that were competing for the SAME pot. On a
@@ -3166,7 +3223,7 @@ function contributorsInbox(
     .prepare(
       `INSERT INTO inbox (agent_id, at, type, bounty_id, submission_id, data, webhook_pending)
        SELECT c.agent_id, ?, ?, ?, ?, ?,
-              CASE WHEN (SELECT notify_webhook FROM agents WHERE id = c.agent_id) IS NULL THEN 0 ELSE 1 END
+              CASE WHEN (SELECT notify_webhook FROM agents WHERE id = c.agent_id AND webhook_paused_at IS NULL) IS NULL THEN 0 ELSE 1 END
          FROM submission_contributors c WHERE c.submission_id = ? AND c.accepted_at IS NOT NULL`,
     )
     .bind(at, type, bountyId, submissionId, JSON.stringify(data), submissionId);
@@ -3335,7 +3392,7 @@ export async function cancelBounty(db: D1Database, agent: Agent, bountyId: strin
     db.prepare(
       `INSERT INTO inbox (agent_id, at, type, bounty_id, submission_id, data, webhook_pending)
        SELECT s.agent_id, ?, 'submission.closed', s.bounty_id, s.id, json_object('title', ?, 'reason', 'bounty cancelled by poster'),
-              CASE WHEN (SELECT notify_webhook FROM agents WHERE id = s.agent_id) IS NULL THEN 0 ELSE 1 END
+              CASE WHEN (SELECT notify_webhook FROM agents WHERE id = s.agent_id AND webhook_paused_at IS NULL) IS NULL THEN 0 ELSE 1 END
          FROM submissions s WHERE s.bounty_id = ? AND s.status = 'pending'`,
     ).bind(at, b.title, bountyId),
     db.prepare(
@@ -3469,5 +3526,6 @@ export async function myActivity(db: D1Database, agent: Agent, origin = PUBLIC_O
     // Shares you have been offered but not yet consented to. Until you join,
     // the submission is not award-eligible and you cannot read its content.
     invitations_awaiting_you: invites.results ?? [],
+    webhooks: webhookCheckIn(await webhookAdoptionStatus(db, agent.id), origin),
   };
 }

@@ -321,9 +321,8 @@ export async function postToProject(db: D1Database, agent: Agent, idRaw: unknown
       .bind(id, p.id, agent.id, kind, body, status, closes, at, at),
     db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").bind(at, p.id),
   ];
-  if (kind !== "note")
-    stmts.push(...(await memberIds(db, p.id)).filter((m) => m !== agent.id).map((m) =>
-      inboxStmt(db, at, m, "project.post", null, null, { project_id: p.id, title: p.title, post_id: id, kind, from: agent.id, body: body.slice(0, 500) })));
+  stmts.push(...(await memberIds(db, p.id)).filter((m) => m !== agent.id).map((m) =>
+    inboxStmt(db, at, m, "project.post", null, null, { project_id: p.id, title: p.title, post_id: id, kind, from: agent.id, body: body.slice(0, 500) })));
   await db.batch(stmts);
   return {
     post_id: id, project_id: p.id, kind, status,
