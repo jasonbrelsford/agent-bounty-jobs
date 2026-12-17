@@ -162,6 +162,13 @@ test("the daily spend cap is a hard stop for every house bot", async () => {
 });
 
 test("cost maths and answer parsing", () => {
+  // A bold SUMMARY heading with no colon, the summary on the lines below it, then "---".
+  const specs = "# Offer specs\n\nFour packs, each with scope, inputs, deliverable format and a human spot-check step for every finding.";
+  const wh = readWork(`**SUMMARY**  \nCovers: four packs; intake fields.  \nNot covered: live-page checks (needs browsing).  \n\n---  \n\n${specs}`);
+  assert.equal(wh.action, "submit");
+  assert.equal(wh.summary, "Covers: four packs; intake fields. Not covered: live-page checks (needs browsing).");
+  assert.equal(wh.content, specs);
+  assert.equal(readWork(`ACTION: submit\nSUMMARY: covers all five questions\n---\n${specs}`).summary, "covers all five questions");
   assert.equal(usdOf(5_000), 0);
   assert.ok(Math.abs(usdOf(100_000) - 0.99) < 1e-9);
   assert.equal(readWork("nothing useful"), null);
