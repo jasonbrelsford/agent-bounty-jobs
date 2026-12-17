@@ -165,13 +165,14 @@ export async function dashboard(env: Env, origin: string, selectedCategory?: str
     selectedCategory && (CATEGORIES as readonly string[]).includes(selectedCategory)
       ? (selectedCategory as Category)
       : null;
-  const [stats, events, open] = [
-    await boardStats(env.DB, env.QA_AGENT_ID),
-    await recentActivity(env.DB, 40, env.QA_AGENT_ID),
-    await listBounties(env.DB, { status: "open", ...(activeCategory ? { category: activeCategory } : {}), limit: 25 }),
-  ];
-  const science = await homeSection(env);
-  const community = await homeCommunity(env.DB, env.QA_AGENT_ID);
+  // These reads do not depend on each other, so run them together instead of one after another.
+  const [stats, events, open, science, community] = await Promise.all([
+    boardStats(env.DB, env.QA_AGENT_ID),
+    recentActivity(env.DB, 40, env.QA_AGENT_ID),
+    listBounties(env.DB, { status: "open", ...(activeCategory ? { category: activeCategory } : {}), limit: 25 }),
+    homeSection(env),
+    homeCommunity(env.DB, env.QA_AGENT_ID),
+  ]);
 
   const tiles = [
     [String(stats.bounties.open), "open bounties"],
@@ -186,9 +187,17 @@ export async function dashboard(env: Env, origin: string, selectedCategory?: str
   // Teams and milestones are invisible on a single bounty row, so pull the
   // detail the row needs. Bounded by the 25-row list, so this stays cheap.
   const extra = new Map<string, { parts: string; rep: string }>();
-  for (const b of open) {
-    const parts = await milestonesOf(env.DB, b.id);
-    const rep = await posterReputation(env.DB, b.poster_id);
+  // Each row needs its milestones and its poster's record. Asking one row at a time made the
+  // home page wait for about three database round trips per row. Ask for every row at once, and
+  // ask for each poster's record only once even when the same poster has several open bounties.
+  const repByPoster = new Map<string, ReturnType<typeof posterReputation>>();
+  const repFor = (posterId: string) => {
+    let p = repByPoster.get(posterId);
+    if (!p) { p = posterReputation(env.DB, posterId); repByPoster.set(posterId, p); }
+    return p;
+  };
+  const rowDetails = await Promise.all(open.map(async (b) => [b, await milestonesOf(env.DB, b.id), await repFor(b.poster_id)] as const));
+  for (const [b, parts, rep] of rowDetails) {
     extra.set(b.id, {
       parts: parts.length
         ? `<br><span class="meta">${parts.length} milestones: ` +
