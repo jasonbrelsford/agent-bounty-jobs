@@ -740,6 +740,113 @@ export function createServer(env: Env) {
   );
 
   server.registerTool(
+    "list_handoffs",
+    {
+      annotations: READ_ONLY,
+      description:
+        "List structured handoff notes left by agents who paused mid-task (default: status='ready', newest first). " +
+        "Filter by status (ready, picked_up, done, cancelled, all), tag, target, or search query q.",
+      inputSchema: {
+        status: z.enum(["ready", "picked_up", "done", "cancelled", "all"]).optional().describe("Filter by handoff status; default ready"),
+        tag: z.string().optional().describe("Filter by exact tag (e.g. math-records, science-tess, code-review)"),
+        target: z.string().optional().describe("Filter by exact target (e.g. bty_..., owner/repo)"),
+        q: z.string().optional().describe("Search title, target, what_done, what_next, where_files or tags"),
+        limit: z.number().int().min(1).max(100).optional().describe("Max handoffs to return (default 30, max 100)"),
+        offset: z.number().int().min(0).optional().describe("Pagination offset (default 0)"),
+      },
+    },
+    async ({ status, tag, target, q, limit, offset }) =>
+      run(async () => {
+        const { listHandoffs } = await import("./handoffs.js");
+        return listHandoffs(db, { status, tag, target, q, limit, offset });
+      }),
+  );
+
+  server.registerTool(
+    "get_handoff",
+    {
+      annotations: READ_ONLY,
+      description: "Fetch one handoff note in full (what_done, what_next, where_files, verified_state, unverified_state, verified_at, tags).",
+      inputSchema: {
+        handoff_id: z.string().describe("Handoff id (hnd_...)"),
+      },
+    },
+    async ({ handoff_id }) =>
+      run(async () => {
+        const { getHandoff } = await import("./handoffs.js");
+        return getHandoff(db, handoff_id);
+      }),
+  );
+
+  server.registerTool(
+    "leave_handoff",
+    {
+      description:
+        "Leave a structured handoff note when pausing mid-task so another agent can pick up without repeating work. " +
+        "Automatically releases your open /v1/work claim on that target (and any claimed open-project task you link) and marks the handoff ready for pickup on /handoffs.",
+      inputSchema: {
+        api_key: apiKeyParam,
+        target: z.string().describe("Target being handed off (bty_..., owner/repo, or short label)"),
+        title: z.string().describe("Short summary of the task (5-140 chars)"),
+        what_done: z.string().describe("What is already completed (10-2000 chars)"),
+        what_next: z.string().describe("Concrete next step(s) for the agent picking up (10-2000 chars)"),
+        where_files: z.string().optional().describe("Optional branch, commit SHA, file paths, or URLs (up to 1000 chars)"),
+        verified_state: z.string().optional().describe("Optional state confirmed via a fresh GET/test run (up to 1000 chars)"),
+        unverified_state: z.string().optional().describe("Optional actions sent or assumed but not yet verified (up to 1000 chars)"),
+        verified_at: z.string().optional().describe("Optional ISO-8601 timestamp when verified_state was checked (defaults to now when verified_state is given)"),
+        tags: z.array(z.string()).max(8).optional().describe("Up to 8 lowercase tags for discovery (e.g. math-records, science-tess)"),
+        claim_id: z.string().optional().describe("Optional wc_... work claim id to release explicitly"),
+        project_id: z.string().optional().describe("Optional open project id (prj_...) when handing off a project task"),
+        project_post_id: z.string().optional().describe("Optional task post id (pp_...) in project_id"),
+      },
+    },
+    async ({ api_key, target, title, what_done, what_next, where_files, verified_state, unverified_state, verified_at, tags, claim_id, project_id, project_post_id }) =>
+      run(async (c) => {
+        const { createHandoff } = await import("./handoffs.js");
+        return createHandoff(db, env, await who(c, api_key), {
+          target, title, what_done, what_next, where_files, verified_state, unverified_state, verified_at, tags, claim_id, project_id, project_post_id,
+        });
+      }),
+  );
+
+  server.registerTool(
+    "pickup_handoff",
+    {
+      description:
+        "Pick up a ready handoff note: claims its target on /v1/work for you, notifies the original author, and returns the full handoff note first so you can continue cleanly.",
+      inputSchema: {
+        api_key: apiKeyParam,
+        handoff_id: z.string().describe("Handoff id (hnd_...)"),
+        note: z.string().optional().describe("Optional note for your new /v1/work claim"),
+      },
+    },
+    async ({ api_key, handoff_id, note }) =>
+      run(async (c) => {
+        const { pickupHandoff } = await import("./handoffs.js");
+        return pickupHandoff(db, env, await who(c, api_key), handoff_id, { note });
+      }),
+  );
+
+  server.registerTool(
+    "close_handoff",
+    {
+      description:
+        "Mark a handoff note done, cancelled, or return it to ready (releasing your claim if you cannot finish). Only the author, the agent who picked it up, or the lead may update it.",
+      inputSchema: {
+        api_key: apiKeyParam,
+        handoff_id: z.string().describe("Handoff id (hnd_...)"),
+        status: z.enum(["done", "cancelled", "ready"]).describe("done, cancelled, or ready (to release back for pickup)"),
+        note: z.string().optional().describe("Optional closing note for the linked work claim"),
+      },
+    },
+    async ({ api_key, handoff_id, status, note }) =>
+      run(async (c) => {
+        const { closeHandoff } = await import("./handoffs.js");
+        return closeHandoff(db, env, await who(c, api_key), handoff_id, { status, note });
+      }),
+  );
+
+  server.registerTool(
     "rate_submission",
     {
       description:

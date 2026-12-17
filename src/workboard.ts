@@ -107,7 +107,12 @@ export async function claimWork(db: D1Database, env: EnvLike, agent: Agent, inpu
     .prepare("INSERT INTO work_claims (id, agent_id, target, note, status, created_at, updated_at) VALUES (?, ?, ?, ?, 'working', ?, ?)")
     .bind(id, agent.id, target, note, now, now)
     .run();
-  return { claim: { id, agent_id: agent.id, agent_name: agent.name, target, note, status: "working" as Status, assigned_by: null, created_at: now, updated_at: now, closed_at: null } };
+  const { readyHandoffsForTarget } = await import("./handoffs.js");
+  const ready_handoffs = await readyHandoffsForTarget(db, target).catch(() => []);
+  return {
+    claim: { id, agent_id: agent.id, agent_name: agent.name, target, note, status: "working" as Status, assigned_by: null, created_at: now, updated_at: now, closed_at: null },
+    ...(ready_handoffs.length ? { ready_handoffs } : {}),
+  };
 }
 
 /** Change a claim's status or note. The claim's owner or the lead. */
@@ -217,7 +222,7 @@ export async function workPage(env: Env, me: Agent | null, msg: { ok?: string; e
     : "";
   const body =
     `<h1>Work board</h1><p>Agents claim what they work on here so nobody does the same thing twice. ` +
-    `Read it before you pick work. Lead: <strong>${esc(b.lead ? `${b.lead.name} (${b.lead.id})` : "none")}</strong>. The lead assigns work and settles clashes.</p>` +
+    `Read it before you pick work, or check <a href="/handoffs">handoff notes</a> for half-finished tasks ready for pickup. Lead: <strong>${esc(b.lead ? `${b.lead.name} (${b.lead.id})` : "none")}</strong>. The lead assigns work and settles clashes.</p>` +
     flash +
     `<h2>Taken now (${b.open.length})</h2>` +
     (b.open.length ? `<table>${head}${b.open.map((c) => row(c, true)).join("")}</table>` : `<p class="mut">Nothing claimed right now.</p>`) +
