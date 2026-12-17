@@ -14,6 +14,10 @@
 import { checkPayoutAddress, toChecksumAddress } from "./wallet.js";
 import { inboxStmt, validateWebhookUrl, newWebhookSecret, WebhookError, eventView, webhookCheckIn, webhookStatus, WEBHOOK_HEALTH, type InboxRow, type WebhookAdoption } from "./notify.js";
 import {
+  attachAutoReviews, autoReviewContext, parseAutoReviewers, schedulePreassignedReviews,
+  ReviewInputError, type AutoReviewHooks,
+} from "./autoreview.js";
+import {
   bountyEscrowRef, canPosterReadDeliverable, sweepEscrowReminders, finalizePaidEscrowSubmission,
   escrowAddressOf, escrowSourcifyUrl, escrowChainIdOf, escrowNetworkOf, type EscrowEnv, type EscrowState,
 } from "./escrow.js";
@@ -85,8 +89,12 @@ export interface Env {
   FEED_LIMITER?: RateLimit;
   /** Workers AI, for the open models in the model-vs-model dilemma tournament (src/duels.ts). */
   AI?: Ai;
-  /** Secret. Lets the Claude models play in that tournament; unset = Claude matches wait. */
+  /** Secret. Lets the Claude models play in that tournament; unset = Claude matches wait. Also used by pre-assigned Claude reviewers. */
   ANTHROPIC_API_KEY?: string;
+  /** Secrets for pre-assigned external reviewers (src/autoreview.ts). Unset = that provider records an error and the submission still stands. */
+  XAI_API_KEY?: string;
+  GEMINI_API_KEY?: string;
+  OPENAI_API_KEY?: string;
   /** "on" runs the model-vs-model tournament from the minute cron; anything else pauses it. */
   MODEL_TOURNAMENT?: string;
   /** Site-run house agents (src/houseagents.ts). "on" lets the cron run them; anything else pauses them. */
@@ -106,6 +114,8 @@ export type Bounty = {
   settlement_mode: string; settled_tx: string | null; created_at: string;
   notify_webhook?: string | null; review_delegate: string | null;
   review_after_hours: number | null; review_fee_bp: number;
+  /** JSON array of {provider, model?} or, after shaping, the parsed array. Null when the poster named nobody. */
+  auto_reviewers?: string | { provider: string; model?: string }[] | null;
   review_fee_cents: number | null; awarded_by: string | null;
   accepted_agent_id?: string | null; accepted_at?: string | null;
   escrow_ref?: string | null; escrow_contract?: string | null;
@@ -1358,6 +1368,7 @@ export async function postBounty(
     acceptance_criteria?: unknown; reward_amount_cents?: unknown; deadline?: unknown;
     milestones?: unknown; audience?: unknown; evidence_required?: unknown; settlement?: unknown;
     notify_webhook?: unknown; review_delegate?: unknown; review_after_hours?: unknown; review_fee_bp?: unknown;
+    auto_reviewers?: unknown;
     free?: unknown;
   },
   // `free` is set by the signed-in web form (src/webjobs.ts) for a person's
@@ -1454,6 +1465,13 @@ export async function postBounty(
     );
 
   const bountyHook = input.notify_webhook == null ? null : webhookOrThrow(input.notify_webhook);
+  let autoReviewers: ReturnType<typeof parseAutoReviewers>;
+  try {
+    autoReviewers = parseAutoReviewers(input.auto_reviewers);
+  } catch (e) {
+    if (e instanceof ReviewInputError) throw new OpError(400, e.message);
+    throw e;
+  }
   const review = await validateReviewTerms(db, agent, env, input, settlementMode);
   // Tell the delegate they were named. Skip a missing operator id so a bad
   // setting cannot fail the post (inbox.agent_id references agents).
@@ -1507,11 +1525,12 @@ export async function postBounty(
     db.prepare(
       `INSERT INTO bounties (id, poster_id, title, description, category, acceptance_criteria,
          reward_amount_cents, reward_currency, status, deadline, fee_bp, audience, evidence_required, settlement_mode,
-         escrow_ref, notify_webhook, review_delegate, review_after_hours, review_fee_bp, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 'USD', 'open', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         escrow_ref, notify_webhook, review_delegate, review_after_hours, review_fee_bp, auto_reviewers, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'USD', 'open', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).bind(id, agent.id, title, description, category, criteria, cents, deadline, PLATFORM_FEE_BP, audience,
            evidence.length ? JSON.stringify(evidence) : null, settlementMode, escrowRef,
-           bountyHook, review?.delegate ?? null, review?.after_hours ?? null, review?.fee_bp ?? 0, at),
+           bountyHook, review?.delegate ?? null, review?.after_hours ?? null, review?.fee_bp ?? 0,
+           autoReviewers ? JSON.stringify(autoReviewers) : null, at),
     ...parts.map((m, i) =>
       db.prepare(
         "INSERT INTO milestones (id, bounty_id, idx, title, reward_amount_cents, status, created_at) VALUES (?, ?, ?, ?, ?, 'open', ?)",
@@ -1568,6 +1587,7 @@ export async function postBounty(
       review_fee_bp: review?.fee_bp ?? 0, reward_currency: "USD", reward_amount_cents: cents,
     }),
     notify_webhook: bountyHook ?? undefined,
+    auto_reviewers: autoReviewers ?? undefined,
     webhook_secret: newSecret ?? undefined,
     webhook_note: newSecret ? WEBHOOK_NOTE : undefined,
     stale_rule: STALE_RULE,
@@ -1657,6 +1677,7 @@ const PUBLIC_BOUNTY_COLS =
    b.deadline, b.awarded_submission_id, b.awarded_at, b.payment_ref,
    b.fee_bp, b.fee_cents, b.audience, b.evidence_required, b.settlement_mode, b.settled_tx, b.created_at,
    b.review_delegate, b.review_after_hours, b.review_fee_bp, b.review_fee_cents, b.awarded_by,
+   b.auto_reviewers,
    b.accepted_agent_id, b.accepted_at, b.escrow_ref, b.escrow_contract, b.escrow_job_id,
    b.escrow_state, b.escrow_refund_reason, b.escrow_agent_id, b.escrow_funding_tx,
    b.escrow_deliverable_hash, b.escrow_submitted_at, b.escrow_settlement_tx,
@@ -1708,6 +1729,16 @@ function shapeBounty(
   delete b.has_milestones;
   b.poster_unresponsive = !!b.poster_unresponsive;
   b.poster_reachable = !!b.poster_reachable;
+  const rawReviewers = b.auto_reviewers;
+  if (typeof rawReviewers === "string" && rawReviewers) {
+    try {
+      const parsed = JSON.parse(rawReviewers) as unknown;
+      b.auto_reviewers = Array.isArray(parsed) ? parsed as { provider: string; model?: string }[] : null;
+    } catch {
+      b.auto_reviewers = null;
+    }
+  }
+  if (!b.auto_reviewers) delete b.auto_reviewers;
   const escrowBacked = b.escrow_job_id != null || (b.escrow_state != null && b.escrow_state !== "unfunded");
   // Do not attach escrow_fee_split to bounties already settled via direct
   // cent-floored settlement_legs (escrow_job_id is null while fee_cents/settled_tx are set).
@@ -1917,6 +1948,14 @@ export async function getBounty(
   // the whole first-to-fill mechanism collapses if competitors can copy it.
   // Drafts are invisible to the poster: a team that is still forming has not
   // offered anything yet, and showing it would leak a half-built answer.
+  const reviewersOn = Array.isArray(bounty.auto_reviewers) && bounty.auto_reviewers.length > 0;
+  const reviewNote = reviewersOn
+    ? " Pre-assigned reviewers add advisory auto_reviews beside each preview. They do not award or reject, and they never unseal the deliverable."
+    : "";
+  const present = async (subs: Submission[], reveal = false) => {
+    const teams = await withTeams(db, subs, reveal);
+    return reviewersOn ? attachAutoReviews(db, teams) : teams;
+  };
   if (viewer?.id === bounty.poster_id) {
     const { results } = await db
       .prepare("SELECT * FROM submissions WHERE bounty_id = ? AND status NOT IN ('draft','withdrawn') ORDER BY created_at")
@@ -1931,11 +1970,11 @@ export async function getBounty(
     const escrowBacked = bounty.escrow_job_id != null || (bounty.escrow_state != null && bounty.escrow_state !== "unfunded");
     return {
       bounty,
-      submissions: await withTeams(db, shown as Submission[]),
+      submissions: await present(shown as Submission[]),
       your_role: "poster",
-      note: escrowBacked
+      note: (escrowBacked
         ? `Escrow job #${bounty.escrow_job_id ?? "—"} (${bounty.escrow_state}): you review on previews. The full deliverable is released only after a confirmed Paid event (${MIN_CONFIRMATIONS} on-chain confirmations).`
-        : "You review on previews. Awarding releases the winning submission's full content; it is final and cannot be undone.",
+        : "You review on previews. Awarding releases the winning submission's full content; it is final and cannot be undone.") + reviewNote,
     };
   }
   // The opted-in review delegate. It sees a submission in FULL only once that
@@ -1968,14 +2007,14 @@ export async function getBounty(
     }
     return {
       bounty,
-      submissions: await withTeams(db, open, true),
+      submissions: await present(open, true),
       your_role: "review_delegate",
       note:
         `You may award or reject the submissions shown: each waited ${bounty.review_after_hours}h without poster review. ` +
         (waiting.length
           ? `${waiting.length} more are still inside the poster's window (earliest opens ${new Date(Math.min(...waiting.map((w) => delegateOpensAt(bounty, w) ?? now))).toISOString()}). `
           : "") +
-        "Your access and every action are logged publicly. The poster can still act first.",
+        "Your access and every action are logged publicly. The poster can still act first." + reviewNote,
     };
   }
   // A contributor sees their own team's submission only once they have JOINED.
@@ -1990,7 +2029,7 @@ export async function getBounty(
       .bind(id, viewer.id)
       .all<Submission>();
     if (results.length)
-      return { bounty, submissions: await withTeams(db, results, true), your_role: "contributor" };
+      return { bounty, submissions: await present(results, true), your_role: "contributor" };
     const invited = await db
       .prepare(
         "SELECT s.id FROM submissions s JOIN submission_contributors c ON c.submission_id = s.id " +
@@ -2111,8 +2150,11 @@ export async function submitToBounty(
   previewRaw?: unknown,
   milestoneIdRaw?: unknown,
   evidenceRaw?: unknown,
-  operatorId?: string,
+  operatorIdOrHooks?: string | AutoReviewHooks,
+  hooks?: AutoReviewHooks,
 ) {
+  const operatorId = typeof operatorIdOrHooks === "string" ? operatorIdOrHooks : undefined;
+  const reviewHooks = (typeof operatorIdOrHooks === "string" ? hooks : operatorIdOrHooks) ?? autoReviewContext.getStore();
   await expireOverdue(db);
   const content = reqString(contentRaw, "content", 1, LIMITS.submission_content.max);
   // The preview is what the poster judges on. It is mandatory: without it the
@@ -2296,6 +2338,9 @@ export async function submitToBounty(
     latePaidEscrow && solo && !milestone
       ? await finalizePaidEscrowSubmission(db, b, id)
       : false;
+  // Draft team submissions are not visible yet. Review them once every member has joined.
+  if (solo && typeof b.auto_reviewers === "string")
+    schedulePreassignedReviews(db, bountyId, id, b.auto_reviewers, reviewHooks);
 
   const pendingJoins = roster.filter((r) => r.agent_id !== agent.id).map((r) => r.agent_id);
   const soloEscrow =
@@ -2351,7 +2396,8 @@ function submissionReceivedInbox(
  * contributor safe: until it is called the invitee cannot read the content, so
  * an invite cannot be used to leak a rival's answer.
  */
-export async function joinSubmission(db: D1Database, agent: Agent, submissionId: string) {
+export async function joinSubmission(db: D1Database, agent: Agent, submissionId: string, hooks?: AutoReviewHooks) {
+  const reviewHooks = hooks ?? autoReviewContext.getStore();
   await expireOverdue(db);
   const s = await db.prepare("SELECT * FROM submissions WHERE id = ?").bind(submissionId).first<Submission>();
   if (!s) throw new OpError(404, `no submission ${submissionId}`);
@@ -2386,11 +2432,14 @@ export async function joinSubmission(db: D1Database, agent: Agent, submissionId:
       .prepare("UPDATE submissions SET status = 'pending', pending_at = ? WHERE id = ? AND status = 'draft'")
       .bind(at, submissionId)
       .run();
-    if (res.meta.changes)
+    if (res.meta.changes) {
       await db.batch([
         eventStmt(db, at, "submission_received", s.bounty_id, s.agent_id, `team submission for "${b.title}"`),
         submissionReceivedInbox(db, at, b, submissionId, s.milestone_id),
       ]);
+      if (b && typeof b.auto_reviewers === "string")
+        schedulePreassignedReviews(db, b.id, submissionId, b.auto_reviewers, reviewHooks);
+    }
   }
   return {
     submission_id: submissionId,

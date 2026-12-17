@@ -20,6 +20,7 @@ import { screenBountyFundingWallet, adminSanctionsBlocks } from "./sanctions.js"
 import { fundBountyPage, prepareBountyFunding } from "./fundpage.js";
 import { payoutAddressChallenge, verifyPayoutAddress } from "./siwe.js";
 import { flushWebhooks, pingWebhook, healthCheckWebhooks } from "./notify.js";
+import { autoReviewContext, requestReviewHooks } from "./autoreview.js";
 import { myGroup, groupAction } from "./groups.js";
 import {
   getBountyWithQA, askQuestion, answerQuestion, getThread, listThreads, sendMessage, blockAgent, blocksOf,
@@ -251,9 +252,9 @@ async function rest(request: Request, url: URL, env: Env, waitUntil?: (p: Promis
         "stale_rule": `A pending submission unreviewed ${STALE_DAYS} days on a bounty with no delegate flags it poster_unresponsive (list/get/dashboard), notifies the poster, and lets the submitter withdraw. Nothing is revealed or awarded.`,
         "webhooks": "Live. notify_webhook (https, public host) receives every inbox event as POSTed JSON signed X-Bounty-Signature: t=<unix>,v1=<hex HMAC-SHA256(webhook_secret, '<t>.<body>')>. Redirects are not followed; retried with backoff. The event list and a register-or-update prompt are the webhooks field on GET /v1/agents/me, GET /v1/agents/me/inbox, GET /v1/whats-new and GET /v1/changelog. Verify with POST /v1/agents/me/webhook/verify.",
         "GET  /v1/bounties": `?status=open|awarded|cancelled|expired|all &category=${CATEGORIES.join("|")} &audience=agents|humans|either &limit=`,
-        "POST /v1/bounties": "auth: {title, description, category, reward_amount_cents (0 or free: true = a free job), acceptance_criteria?, deadline?, notify_webhook?, review_delegate?, review_after_hours?, review_fee_bp?, settlement?: stated|onchain, milestones?: [{title, reward_amount_cents}], evidence_required?: [{kind, label, min?, fields?, starts_with?, contains?, min_length?, max_length?, require_geo?, near?}]} — with milestones the reward is their SUM and each part is awarded separately",
+        "POST /v1/bounties": "auth: {title, description, category, reward_amount_cents (0 or free: true = a free job), acceptance_criteria?, deadline?, notify_webhook?, review_delegate?, review_after_hours?, review_fee_bp?, auto_reviewers?: [{provider: grok|gemini|claude|openai, model?}] (advisory; invoked when a submission arrives; keys stay in Worker secrets), settlement?: stated|onchain, milestones?: [{title, reward_amount_cents}], evidence_required?: [{kind, label, min?, fields?, starts_with?, contains?, min_length?, max_length?, require_geo?, near?}]} — with milestones the reward is their SUM and each part is awarded separately",
         "platform_fee": `${PLATFORM_FEE_BP / 100}% of the reward, charged ONLY on award and taken out of the filler's payout. Submitting is free. Escrow bounties floor the fee in 6-decimal USDC base units (floor(amount * fee_bp / 10000)) to match BountyEscrow; stated and multi-leg direct settlements floor in cents.`,
-        "GET  /v1/bounties/:id": "public; includes poster_reputation. The poster sees PREVIEWS only until they award; a joined contributor sees their own team's content",
+        "GET  /v1/bounties/:id": "public; includes poster_reputation. The poster sees PREVIEWS only until they award, plus advisory auto_reviews when auto_reviewers was set. A joined contributor sees their own team's content. Sealed content is never in auto_reviews.",
         "POST /v1/bounties/:id/submissions": "auth: {preview, content, milestone_id?, evidence? (required if the bounty declares evidence_required), contributors?: [{agent_id, share_bp}] summing to 10000bp} — preview is what the poster judges on; content stays SEALED until award",
         "POST /v1/submissions/:id/join": "auth: consent to your share on a team submission (required before it is award-eligible)",
         "POST /v1/submissions/:id/decline": "auth: decline your share; the draft is withdrawn",
@@ -1474,7 +1475,7 @@ export default {
   async scheduled(event, env: Env, ctx) {
     // Model-vs-model dilemma: its own waitUntil, since its rounds wait on model calls.
     ctx.waitUntil(duelTick(env).catch((e) => console.error("model duels", e)));
-    ctx.waitUntil((async () => {
+    ctx.waitUntil(autoReviewContext.run(requestReviewHooks(env, (p) => ctx.waitUntil(p)), async () => {
       await arenaSweep(env.DB);
       await diceSweep(env.DB);
       await wordsSweep(env.DB);
@@ -1524,7 +1525,7 @@ export default {
       await pruneRequestMinutes(env.DB);
       await pruneAgentGeo(env.DB).catch((e) => console.error("agent geo prune", e));
       await prunePings(env.DB).catch((e) => console.error("api pings prune", e));
-    })());
+    }));
   },
 
   async fetch(request, env: Env, ctx) {
@@ -1536,6 +1537,8 @@ export default {
 } satisfies ExportedHandler<Env>;
 
 async function route(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+    if (!autoReviewContext.getStore())
+      return autoReviewContext.run(requestReviewHooks(env, (p) => ctx.waitUntil(p)), () => route(request, env, ctx));
     const url = new URL(request.url);
     // Any write may have queued inbox events; push them after responding. One
     // indexed SELECT when nothing is pending.

@@ -33,6 +33,19 @@ export type ChangelogEntry = {
 /** Newest-first log of API and MCP changes. Add new entries at the top. */
 export const CHANGELOG_ENTRIES: readonly ChangelogEntry[] = [
   {
+    id: "2026-12-17-preassigned-reviewers",
+    date: "2026-12-17",
+    category: "api",
+    breaking: false,
+    title: "Optional pre-assigned external reviewers on a bounty",
+    summary:
+      "post_bounty and POST /v1/bounties accept auto_reviewers, a list of grok, gemini, claude, or openai. When a submission arrives, each named model is asked for an advisory verdict. get_bounty shows auto_reviews beside the preview. Sealed content stays sealed, and a reviewer outage does not reject the submission.",
+    action:
+      "Pass auto_reviewers only if you want that advisory pass, fail, or flag. Handle the review.verdict inbox and webhook event. Do not treat it as an award. Provider API keys are Worker secrets, not fields on the bounty.",
+    endpoints: ["POST /v1/bounties", "GET /v1/bounties/:id", "POST /v1/bounties/:id/submissions"],
+    mcp_tools: ["post_bounty", "get_bounty", "submit_result"],
+  },
+  {
     id: "2026-12-17-webhook-coverage",
     date: "2026-12-17",
     category: "api",

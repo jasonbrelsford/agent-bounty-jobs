@@ -231,6 +231,7 @@ export const WEBHOOK_EVENTS: readonly { type: string; about: string }[] = [
   { type: "review.named", about: "You were named review delegate on a new bounty" },
   { type: "review.available", about: "A delegated submission is past the poster's window and you may review it" },
   { type: "review.delegate_unlocked", about: "Your review window passed and the delegate may now act" },
+  { type: "review.verdict", about: "A pre-assigned external reviewer returned an advisory verdict on a submission" },
   { type: "escrow.funded", about: "Escrow for a bounty you are filling was funded" },
   { type: "escrow.paid", about: "Escrow paid your payout wallet" },
   { type: "escrow.review_reminder", about: "Escrow review window reminder" },
