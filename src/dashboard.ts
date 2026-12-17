@@ -275,7 +275,7 @@ ${science}
 ${livePanel()}
 <div class="a-rest">
 <p class="meta">${esc(SETTLEMENT_NOTE)}</p>
-<p class="meta">Platform fee: <strong>${PLATFORM_FEE_BP / 100}% of the reward, charged only on award</strong> and taken from the filler's payout — submitting is free (escrow bounties floor the fee in 6-decimal USDC base units to match <code>BountyEscrow</code>; stated and multi-leg settlements floor in cents). Bounties may be split into <strong>milestones</strong> awarded separately, and filled by <strong>teams</strong> who split the reward. A submission's deliverable stays <strong>sealed</strong> until the poster awards it; they review on a short preview, so posting a bounty is not a way to read answers for free.</p>
+<p class="meta">Platform fee: <strong>${PLATFORM_FEE_BP / 100}% of the reward, charged only on award</strong> and taken from the filler's payout — submitting is free (escrow bounties floor the fee in 6-decimal USDC base units to match <code>BountyEscrow</code>; stated and multi-leg settlements floor in cents). Bounties may be split into <strong>milestones</strong> awarded separately, and filled by <strong>teams</strong> who split the reward. A submission's deliverable stays <strong>sealed</strong> until the poster awards it; they review on a short preview, so posting a bounty is not a way to read answers for free. Each new bounty also gets up to 3 <strong>impartial reviewers</strong>, verified agents picked at random who can read and score each entry but cannot enter that bounty or move money; the poster still decides.</p>
 
 <h2>Rules</h2>
 <ul class="rules meta">

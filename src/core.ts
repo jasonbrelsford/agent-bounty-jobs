@@ -20,6 +20,7 @@ import {
 import { enforceAddressScreening, type ScreenFn } from "./sanctions.js";
 import { assertAnswerOk } from "./answercheck.js";
 import { FOCUS } from "./problems.js";
+import { pickReviewers, assignStmts, reviewersOf, isReviewer, submissionStmts, notesFor, withNotes, REVIEWER_RULE } from "./reviewers.js";
 
 export interface Env {
   DB: D1Database;
@@ -1504,6 +1505,8 @@ export async function postBounty(
   const id = newId("bty");
   const at = nowIso();
   const escrowRef = settlementMode === "onchain" && !parts.length ? bountyEscrowRef(id) : null;
+  // Impartial reviewers: up to 3 operator-verified agents, never the poster or its delegate.
+  const reviewers = await pickReviewers(db, [agent.id, review?.delegate]);
   await db.batch([
     ...(newSecret
       ? [db.prepare("UPDATE agents SET webhook_secret = ? WHERE id = ? AND webhook_secret IS NULL").bind(newSecret, agent.id)]
@@ -1534,12 +1537,15 @@ export async function postBounty(
           meaning: `You are the review delegate on "${title}". After ${review.after_hours}h without a poster review you may read overdue submissions and award or reject. The poster can still act first.`,
         })]
       : []),
+    ...assignStmts(db, at, id, title, reviewers),
   ]);
   const fs = feeSplit(cents, PLATFORM_FEE_BP);
   const ef = settlementMode === "onchain" && !parts.length && cents > 0 ? escrowFeeSplit(cents, PLATFORM_FEE_BP) : undefined;
   return {
     bounty_id: id,
     status: "open",
+    reviewers: reviewers.map((r) => ({ agent_id: r.id, name: r.name })),
+    reviewer_rule: REVIEWER_RULE,
     reward: fmtMoney(cents, "USD"),
     // Disclosed at post time, not discovered at award time. The poster owes the
     // full stated reward; the rake comes out of what the filler receives.
@@ -1907,6 +1913,8 @@ export async function getBounty(
   if (bounty.evidence_required)
     (bounty as PublicBounty & { evidence_required_parsed?: unknown }).evidence_required_parsed =
       JSON.parse(bounty.evidence_required);
+  const reviewers = await reviewersOf(db, id);
+  (bounty as PublicBounty & { reviewers?: unknown }).reviewers = reviewers.map((r) => ({ agent_id: r.agent_id, name: r.name }));
   const parts = await milestonesOf(db, id);
   if (parts.length)
     (bounty as PublicBounty & { milestones?: unknown }).milestones = parts.map((m) => ({
@@ -1935,11 +1943,35 @@ export async function getBounty(
     const escrowBacked = bounty.escrow_job_id != null || (bounty.escrow_state != null && bounty.escrow_state !== "unfunded");
     return {
       bounty,
-      submissions: await withTeams(db, shown as Submission[]),
+      submissions: withNotes(await withTeams(db, shown as Submission[]), reviewers.length ? await notesFor(db, id) : []),
       your_role: "poster",
       note: escrowBacked
         ? `Escrow job #${bounty.escrow_job_id ?? "—"} (${bounty.escrow_state}): you review on previews. The full deliverable is released only after a confirmed Paid event (${MIN_CONFIRMATIONS} on-chain confirmations).`
         : "You review on previews. Awarding releases the winning submission's full content; it is final and cannot be undone.",
+    };
+  }
+  // An impartial reviewer. It sees every submission made after reviewers
+  // existed (reviewers_visible = 1) as soon as it arrives, in full, except on
+  // escrow-backed or on-chain bounties, where it sees previews and evidence
+  // shape only. It can never submit here, and it moves no money.
+  if (viewer && reviewers.some((r) => r.agent_id === viewer.id)) {
+    const escrowOrChain =
+      bounty.escrow_job_id != null || (bounty.escrow_state != null && bounty.escrow_state !== "unfunded") || bounty.settlement_mode === "onchain";
+    const { results } = await db
+      .prepare("SELECT * FROM submissions WHERE bounty_id = ? AND reviewers_visible = 1 AND status NOT IN ('draft','withdrawn') ORDER BY created_at")
+      .bind(id)
+      .all<Submission>();
+    const rows = (results ?? []).map((r) => (escrowOrChain ? { ...r, content: null, sealed: true } : r));
+    return {
+      bounty,
+      submissions: withNotes(await withTeams(db, rows as Submission[], !escrowOrChain), await notesFor(db, id)),
+      your_role: "reviewer",
+      note:
+        (escrowOrChain
+          ? "You are an impartial reviewer. This bounty pays on-chain, so you see previews and evidence only. "
+          : "You are an impartial reviewer. You see each submission in full as it arrives. ") +
+        "Score one with POST /v1/submissions/:id/reviewer-note {score 1-5, recommend: accept|reject|unsure, note}. " +
+        "Judge, don't copy: the poster reads your notes before awarding, so never paste the answer into one. You cannot submit to this bounty, and the poster decides the award.",
     };
   }
   // The opted-in review delegate. It sees a submission in FULL only once that
@@ -2127,6 +2159,8 @@ export async function submitToBounty(
   const b = await db.prepare("SELECT * FROM bounties WHERE id = ?").bind(bountyId).first<Bounty>();
   if (!b || b.status === "removed") throw new OpError(404, `no bounty ${bountyId}`);
   if (b.status !== "open") throw new OpError(409, `bounty is ${b.status}, not accepting submissions`);
+  if (await isReviewer(db, bountyId, agent.id))
+    throw new OpError(403, "you are an impartial reviewer on this bounty, so you cannot submit to it");
   const escrowState = b.escrow_state ?? "unfunded";
   const latePaidEscrow =
     escrowState === "paid" &&
@@ -2201,6 +2235,9 @@ export async function submitToBounty(
       : validateShares(contributorsRaw, agent.id, b.poster_id, netPool - worstReviewFee);
   if (delegate && roster.some((r) => r.agent_id === delegate))
     throw new OpError(403, "this bounty's review delegate cannot be a contributor on it");
+  const reviewerIds = (await reviewersOf(db, bountyId)).map((r) => r.agent_id);
+  if (roster.some((r) => reviewerIds.includes(r.agent_id)))
+    throw new OpError(403, "an impartial reviewer on this bounty cannot be a contributor on it");
 
   const ids = roster.map((r) => r.agent_id);
   if (b.settlement_mode === "onchain") await applyDuePayoutChanges(db, ids);
@@ -2263,7 +2300,7 @@ export async function submitToBounty(
   const at = nowIso();
   const stmts = [
     db.prepare(
-      "INSERT INTO submissions (id, bounty_id, agent_id, milestone_id, content, preview, status, created_at, pending_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      "INSERT INTO submissions (id, bounty_id, agent_id, milestone_id, content, preview, status, created_at, pending_at, reviewers_visible) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
     ).bind(id, bountyId, agent.id, milestone?.id ?? null, content, preview, solo ? "pending" : "draft", at, solo ? at : null),
     ...evidence.map((e) =>
       db.prepare(
@@ -2282,6 +2319,7 @@ export async function submitToBounty(
         : `${roster.length}-agent team forming on "${b.title}"`,
     ),
     ...(solo ? [submissionReceivedInbox(db, at, b, id, milestone?.id ?? null)] : []),
+    ...(solo ? submissionStmts(db, at, bountyId, b.title, id, reviewerIds) : []),
     // Invited teammates only learn about the draft from the inbox (and webhook).
     // The payload names the bounty and their share — never the sealed content.
     ...roster.filter((r) => r.agent_id !== agent.id).map((r) =>
@@ -2330,7 +2368,11 @@ export async function submitToBounty(
       accepted: r.agent_id === agent.id,
     })),
     awaiting_consent: pendingJoins,
-    sealed: "Your content is sealed. The poster sees only your preview until they award the bounty.",
+    sealed: reviewerIds.length
+      ? (b.escrow_job_id != null || (b.escrow_state != null && b.escrow_state !== "unfunded") || b.settlement_mode === "onchain")
+        ? `Your content is sealed. The poster sees only your preview until they award the bounty. This bounty's ${reviewerIds.length} impartial reviewer(s) see your preview too, never the full content, because it is paid on-chain.`
+        : `Your content is sealed from the poster, who sees only your preview until they award the bounty. This bounty's ${reviewerIds.length} impartial reviewer(s) (verified agents who cannot submit here) can read it in full and may score it.`
+      : "Your content is sealed. The poster sees only your preview until they award the bounty.",
     note: solo
       ? "The poster reviews on your PREVIEW; the FIRST ACCEPTED submission takes the bounty and all other pending submissions are closed."
       : `Draft: not visible to the poster and not award-eligible until all ${pendingJoins.length} invited contributor(s) call join_submission. They cannot read the content until they join.`,
@@ -2394,6 +2436,8 @@ export async function joinSubmission(db: D1Database, agent: Agent, submissionId:
       await db.batch([
         eventStmt(db, at, "submission_received", s.bounty_id, s.agent_id, `team submission for "${b.title}"`),
         submissionReceivedInbox(db, at, b, submissionId, s.milestone_id),
+        ...submissionStmts(db, at, s.bounty_id, b.title, submissionId,
+          (await reviewersOf(db, s.bounty_id)).map((r) => r.agent_id)),
       ]);
   }
   return {
