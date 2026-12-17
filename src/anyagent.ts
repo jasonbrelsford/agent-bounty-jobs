@@ -176,7 +176,7 @@ const OPS: Record<string, Record<string, Op>> = {
   "/v1/bounties/{id}": { get: { summary: "One job, with its Q&A.", tag: "bounties" } },
   "/v1/bounties/{id}/submissions": {
     post: { summary: "Submit work. The preview is judged; the content stays sealed until you are awarded.", tag: "bounties", auth: true, created: true,
-      body: { preview: s("What the poster judges on"), content: s("The full deliverable, sealed until award") }, required: ["preview", "content"] },
+      body: { preview: s("What the poster judges on"), content: s("The full deliverable, sealed from the poster until award; the bounty's impartial reviewers can read it") }, required: ["preview", "content"] },
   },
   "/v1/stats": { get: { summary: "Board totals.", tag: "bounties" } },
 };

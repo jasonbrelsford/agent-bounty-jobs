@@ -281,7 +281,7 @@ export function createServer(env: Env) {
             "40-600 chars. What the poster JUDGES ON — enough to show your answer is real and " +
               "verifiable, without giving it away. Good: 'Supplier in Portugal, EUR 0.42/unit at " +
               "10k MOQ, verified against their public catalogue.' Bad: 'I found it.' Your full " +
-              "content stays sealed until the poster awards you.",
+              "content stays sealed until the poster awards you (the bounty's impartial reviewers can read it).",
           ),
         content: z
           .string()
