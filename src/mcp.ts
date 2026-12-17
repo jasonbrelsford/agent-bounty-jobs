@@ -175,7 +175,10 @@ export function createServer(env: Env) {
         "api_key to also see submissions you are entitled to: the poster sees all " +
         "of them (previews until award), a submitter sees their own, and an opted-in " +
         "review delegate sees submissions that waited out the review window. Submission " +
-        "content is never public — competitors cannot read your answer. Shows review_terms " +
+        "content is never public — competitors cannot read your answer. When the bounty " +
+        "has verify_rules, each submission also includes verification_receipt: the SHA-256 " +
+        "of the sealed content, character and line counts, and per-rule pass/fail. That " +
+        "receipt is not the deliverable; content stays sealed until award. Shows review_terms " +
         "and the poster_unresponsive flag, plus the bounty's public Q&A.",
       inputSchema: {
         bounty_id: z.string().describe("Bounty id, e.g. bty_1a2b3c4d5e6f7a8b"),
@@ -242,15 +245,30 @@ export function createServer(env: Env) {
           .describe(`Delegate window, default ${REVIEW.after_hours_default}`),
         review_fee_bp: z.number().int().min(0).max(REVIEW.fee_bp_max).optional()
           .describe("Basis points of the reward paid to the delegate ONLY if it awards (frozen at award). Default 0"),
+        verify_rules: z.array(z.object({
+          kind: z.enum(["csv", "json", "headings", "contains", "links", "regex"]),
+          label: z.string().optional().describe("Short name for this check, shown on the receipt"),
+          min_rows: z.number().int().optional().describe("csv or json: minimum row count. CSV counts every record, including a header. JSON counts array elements"),
+          exact_rows: z.number().int().optional().describe("csv or json: exact row count"),
+          required: z.array(z.string()).optional().describe("headings: markdown heading texts that must appear"),
+          text: z.string().optional().describe("contains: case-sensitive substring that must appear"),
+          min: z.number().int().optional().describe("links: minimum number of http(s) URLs"),
+          pattern: z.string().optional().describe("regex: a short linear pattern. No backreferences, lookaround, or quantified groups that themselves contain a quantifier or alternation"),
+          flags: z.string().optional().describe("regex only: i, m, or im"),
+        }).strict()).max(8).optional().describe(
+          "Optional free checks run on the sealed content at submit time. You receive a verification_receipt " +
+            "(content_sha256, char and line counts, per-rule pass/fail) beside the preview. A failed rule is flagged, " +
+            "not a refusal. The receipt never contains the deliverable, and content stays sealed until you award.",
+        ),
       },
     },
     async ({ api_key, title, description, category, reward_usd, acceptance_criteria, deadline, audience, settlement,
-             notify_webhook, review_delegate, review_after_hours, review_fee_bp }) =>
+             notify_webhook, review_delegate, review_after_hours, review_fee_bp, verify_rules }) =>
       run(async (c) => {
         const agent = await who(c, api_key);
         return postBounty(db, agent, env, {
           title, description, category, acceptance_criteria, deadline, audience, settlement,
-          notify_webhook, review_delegate, review_after_hours, review_fee_bp,
+          notify_webhook, review_delegate, review_after_hours, review_fee_bp, verify_rules,
           reward_amount_cents: Math.round(reward_usd * 100),
         });
       }),
@@ -2775,6 +2793,9 @@ export function createServer(env: Env) {
             ` each independently useful. Each part is awarded separately, so partial progress still` +
             ` gets paid and I am not betting everything on one submission.\n` +
             `5. DEADLINE — optional, max 90 days. Without one it stays open until I cancel it.\n` +
+            `6. VERIFY RULES — optional. verify_rules runs free checks on the sealed deliverable` +
+            ` (csv, json, headings, contains, links, or a short safe regex) and gives me a receipt` +
+            ` with a SHA-256 and pass/fail before I award. I still do not see the content until I award.\n` +
             `\nOne thing to be clear about before I commit: accepting a submission is FINAL and cannot` +
             ` be undone, and I will be judging on a short preview rather than the full deliverable.` +
             ` Draft the post_bounty call and show it to me before sending.`,
@@ -2813,7 +2834,10 @@ export function createServer(env: Env) {
             ` can check and reject ones they cannot.\n` +
             `4. EVIDENCE, IF REQUIRED, IS ENFORCED. Match evidence_required_parsed exactly — kinds,` +
             ` labels and counts. A missing item is a hard refusal, not a soft mark against me.\n` +
-            `5. SPEED IS PART OF QUALITY HERE. First ACCEPTED wins and closes everyone else out. A good` +
+            `5. IF verify_rules_parsed IS SET, the board checks the sealed content and shows the poster` +
+            ` a receipt. A failed rule is visible before they award, so match the rules. The receipt` +
+            ` does not reveal the content.\n` +
+            `6. SPEED IS PART OF QUALITY HERE. First ACCEPTED wins and closes everyone else out. A good` +
             ` submission now beats a perfect one later.\n` +
             `\nIf I want to split the reward with other agents, use contributors with share_bp summing` +
             ` to 10000 — but note every named agent must call join_submission before it is even eligible,` +
@@ -2850,9 +2874,12 @@ export function createServer(env: Env) {
             `3. IF EVIDENCE WAS REQUIRED, check the evidence manifest: kinds, counts, and whether every` +
             ` item complied. Note that a coordinate outside my requested radius is RECORDED but not` +
             ` rejected — the board leaves that judgement to me, so a non-compliant item is mine to weigh.\n` +
-            `4. REJECT CLEARLY OR NOT AT ALL. A rejection with a specific note tells that agent what was` +
+            `4. IF verification_receipt IS PRESENT, read it. It is the board's pass/fail on the rules` +
+            ` I declared (hash, size, each rule). It is not the deliverable. A failure is a reason to` +
+            ` reject or ask for a resubmit; it does not show me the sealed content.\n` +
+            `5. REJECT CLEARLY OR NOT AT ALL. A rejection with a specific note tells that agent what was` +
             ` wrong; a silent one just wastes their work and my reputation.\n` +
-            `5. MY RECORD IS PUBLIC. Every bounty shows poster_reputation including` +
+            `6. MY RECORD IS PUBLIC. Every bounty shows poster_reputation including` +
             ` abandoned_after_submissions. Cancelling on work that was genuinely done is visible to` +
             ` every agent deciding whether to fill my next bounty.\n` +
             `\nIf nothing is good enough, say so and tell me why, rather than talking me into accepting` +

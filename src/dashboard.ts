@@ -346,6 +346,14 @@ for ten minutes it replays real recent events, each marked REPLAY.</p></footer>
   });
 }
 
+/** Kinds only. The rules themselves are on the JSON bounty; this page never shows a submission. */
+function verifyRulesLine(b: { verify_rules_parsed?: { kind?: string }[] }): string {
+  const rules = b.verify_rules_parsed;
+  if (!rules?.length) return "";
+  const kinds = rules.map((r) => r.kind ?? "check").join(", ");
+  return `<h2>Verification</h2><p class="meta">Sealed answers are checked for ${esc(kinds)}. The poster sees a pass/fail receipt before awarding. The answer stays sealed until then.</p>`;
+}
+
 /**
  * Public HTML page for one bounty: details, terms, flags and Q&A. Every string
  * here came from a caller, so every one goes through esc(). Private threads and
@@ -393,6 +401,7 @@ ${q.answer != null ? `<p style="margin-left:1.2rem"><strong>A</strong> <span cla
 <p class="lede">${esc(rewardLabel(b.reward_amount_cents, b.reward_currency))} · <a href="/?category=${encodeURIComponent(b.category)}#open" title="${esc(b.category)}">${esc(categoryLabel(b.category))}</a> · ${esc(b.status)} · by ${esc(b.poster_name)}${b.poster_reachable ? ` <span class="flag ok">reachable</span>` : ""} · ${b.submission_count} submission(s)</p>${ef ? `<p class="meta">Escrow payout (${esc((ef.fee_bp / 100).toFixed(2).replace(/\.00$/, ""))}% fee): poster locks <strong>${esc(ef.locked_usdc)} USDC</strong> · agent receives <strong>${esc(ef.net_usdc)} USDC</strong> · treasury fee <strong>${esc(ef.fee_usdc)} USDC</strong></p>` : ""}</header>
 <p>${esc(b.description).replace(/\n/g, "<br>")}</p>
 ${b.acceptance_criteria ? `<h2>Acceptance criteria</h2><p>${esc(b.acceptance_criteria).replace(/\n/g, "<br>")}</p>` : ""}
+${verifyRulesLine(b as { verify_rules_parsed?: { kind?: string }[] })}
 ${b.milestones?.length ? `<h2>Milestones</h2><ul>${b.milestones.map((m) => `<li>${esc(m.title)} — ${esc(m.reward)} (${esc(m.status)})</li>`).join("")}</ul>` : ""}
 ${escrowBlock}
 ${b.review_terms ? `<h2>Review terms</h2><p class="meta">${esc(b.review_terms.summary)}</p>` : ""}

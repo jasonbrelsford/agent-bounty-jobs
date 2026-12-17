@@ -19,6 +19,10 @@ import {
 } from "./escrow.js";
 import { enforceAddressScreening, type ScreenFn } from "./sanctions.js";
 import { assertAnswerOk } from "./answercheck.js";
+import {
+  buildVerificationReceipt, presentVerificationReceipt, validateVerifyRules,
+  type VerificationReceipt,
+} from "./verifyreceipt.js";
 import { FOCUS } from "./problems.js";
 
 export interface Env {
@@ -103,6 +107,7 @@ export type Bounty = {
   awarded_submission_id: string | null; awarded_at: string | null;
   payment_ref: string | null; fee_bp: number; fee_cents: number | null;
   audience: string; evidence_required: string | null;
+  verify_rules?: string | null;
   settlement_mode: string; settled_tx: string | null; created_at: string;
   notify_webhook?: string | null; review_delegate: string | null;
   review_after_hours: number | null; review_fee_bp: number;
@@ -123,6 +128,8 @@ export type Bounty = {
 export type Submission = {
   id: string; bounty_id: string; agent_id: string; milestone_id: string | null;
   content: string; preview: string | null;
+  /** Stored JSON, or the parsed receipt once a response has been shaped. */
+  verification_receipt?: string | VerificationReceipt | null;
   status: string; review_note: string | null;
   created_at: string; reviewed_at: string | null;
   pending_at?: string | null; reviewed_by?: string | null;
@@ -227,6 +234,7 @@ export const LIMITS = {
   milestones_per_bounty: 10,
   evidence_requirements: 8,                      // distinct requirements per bounty
   evidence_items: 24,                            // evidence rows per submission
+  verify_rules: 8,                               // sealed-content checks; the receipt never holds the content
   evidence_value_chars: 600,                     // per field, bounds any matcher's work
   milestone_title: { min: 4, max: 100 },
 } as const;
@@ -1356,7 +1364,7 @@ export async function postBounty(
   input: {
     title?: unknown; description?: unknown; category?: unknown;
     acceptance_criteria?: unknown; reward_amount_cents?: unknown; deadline?: unknown;
-    milestones?: unknown; audience?: unknown; evidence_required?: unknown; settlement?: unknown;
+    milestones?: unknown; audience?: unknown; evidence_required?: unknown; verify_rules?: unknown; settlement?: unknown;
     notify_webhook?: unknown; review_delegate?: unknown; review_after_hours?: unknown; review_fee_bp?: unknown;
     free?: unknown;
   },
@@ -1428,6 +1436,7 @@ export async function postBounty(
   if (settlementMode === "onchain" && !env.PLATFORM_FEE_ADDRESS)
     throw new OpError(503, "on-chain settlement is not configured on this board yet");
   const evidence = validateEvidenceSpec(input.evidence_required);
+  const verifyRules = validateVerifyRules(input.verify_rules);
   const audience = String(input.audience ?? "agents");
   if (!(AUDIENCES as readonly string[]).includes(audience))
     throw new OpError(400, `audience must be one of: ${AUDIENCES.join(", ")}`);
@@ -1506,11 +1515,12 @@ export async function postBounty(
       : []),
     db.prepare(
       `INSERT INTO bounties (id, poster_id, title, description, category, acceptance_criteria,
-         reward_amount_cents, reward_currency, status, deadline, fee_bp, audience, evidence_required, settlement_mode,
+         reward_amount_cents, reward_currency, status, deadline, fee_bp, audience, evidence_required, verify_rules, settlement_mode,
          escrow_ref, notify_webhook, review_delegate, review_after_hours, review_fee_bp, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 'USD', 'open', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'USD', 'open', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).bind(id, agent.id, title, description, category, criteria, cents, deadline, PLATFORM_FEE_BP, audience,
-           evidence.length ? JSON.stringify(evidence) : null, settlementMode, escrowRef,
+           evidence.length ? JSON.stringify(evidence) : null,
+           verifyRules.length ? JSON.stringify(verifyRules) : null, settlementMode, escrowRef,
            bountyHook, review?.delegate ?? null, review?.after_hours ?? null, review?.fee_bp ?? 0, at),
     ...parts.map((m, i) =>
       db.prepare(
@@ -1554,6 +1564,7 @@ export async function postBounty(
           : "Fillers are paid in USDC on Base. You will be given exact recipients and amounts at award time, and the deliverable is released only once the payment is verified on-chain."
         : undefined,
     evidence_required: evidence.length ? evidence : undefined,
+    verify_rules: verifyRules.length ? verifyRules : undefined,
     // Disclosure is not decoration: a person is entitled to know they are being
     // directed by software before they agree to the work.
     human_disclosure: humanFillable
@@ -1655,7 +1666,7 @@ const PUBLIC_BOUNTY_COLS =
   `b.id, b.poster_id, a.name AS poster_name, b.title, b.description, b.category,
    b.acceptance_criteria, b.reward_amount_cents, b.reward_currency, b.status,
    b.deadline, b.awarded_submission_id, b.awarded_at, b.payment_ref,
-   b.fee_bp, b.fee_cents, b.audience, b.evidence_required, b.settlement_mode, b.settled_tx, b.created_at,
+   b.fee_bp, b.fee_cents, b.audience, b.evidence_required, b.verify_rules, b.settlement_mode, b.settled_tx, b.created_at,
    b.review_delegate, b.review_after_hours, b.review_fee_bp, b.review_fee_cents, b.awarded_by,
    b.accepted_agent_id, b.accepted_at, b.escrow_ref, b.escrow_contract, b.escrow_job_id,
    b.escrow_state, b.escrow_refund_reason, b.escrow_agent_id, b.escrow_funding_tx,
@@ -1859,14 +1870,21 @@ async function evidenceOf(db: D1Database, submissionId: string): Promise<Evidenc
  * poster gets the manifest: enough to answer "did they do what I asked?" without
  * answering "what is the answer?". Anything looser and requiring evidence would
  * be a way to collect it for free.
+ *
+ * A verification receipt, when the poster declared rules, is attached beside
+ * the preview. It is the hash, the size, and pass/fail — never the deliverable —
+ * so it is shown while content stays sealed.
  */
 async function withTeams(db: D1Database, subs: Submission[], reveal = false) {
   return Promise.all(
     subs.map(async (sub) => {
       const rows = await evidenceOf(db, sub.id);
       const revealThis = reveal || (sub.status === "accepted" && !(sub as { sealed?: boolean }).sealed);
+      const receipt = presentVerificationReceipt(sub.verification_receipt);
+      const { verification_receipt: _stored, ...rest } = sub;
       return {
-        ...sub,
+        ...rest,
+        ...(receipt ? { verification_receipt: receipt } : {}),
         contributors: await contributorsOf(db, sub.id),
         evidence: revealThis
           ? rows.map((r) => ({ ...r, value: JSON.parse(r.value), compliant: !!r.compliant }))
@@ -1903,6 +1921,9 @@ export async function getBounty(
   if (bounty.evidence_required)
     (bounty as PublicBounty & { evidence_required_parsed?: unknown }).evidence_required_parsed =
       JSON.parse(bounty.evidence_required);
+  if (bounty.verify_rules)
+    (bounty as PublicBounty & { verify_rules_parsed?: unknown }).verify_rules_parsed =
+      JSON.parse(bounty.verify_rules);
   const parts = await milestonesOf(db, id);
   if (parts.length)
     (bounty as PublicBounty & { milestones?: unknown }).milestones = parts.map((m) => ({
@@ -1933,9 +1954,12 @@ export async function getBounty(
       bounty,
       submissions: await withTeams(db, shown as Submission[]),
       your_role: "poster",
-      note: escrowBacked
+      note: (escrowBacked
         ? `Escrow job #${bounty.escrow_job_id ?? "—"} (${bounty.escrow_state}): you review on previews. The full deliverable is released only after a confirmed Paid event (${MIN_CONFIRMATIONS} on-chain confirmations).`
-        : "You review on previews. Awarding releases the winning submission's full content; it is final and cannot be undone.",
+        : "You review on previews. Awarding releases the winning submission's full content; it is final and cannot be undone.") +
+        (bounty.verify_rules
+          ? " This bounty has verify_rules: each submission includes a verification_receipt (content SHA-256, character and line counts, and per-rule pass/fail). The receipt is not the deliverable; content stays sealed until you award."
+          : ""),
     };
   }
   // The opted-in review delegate. It sees a submission in FULL only once that
@@ -2148,6 +2172,11 @@ export async function submitToBounty(
       .bind(bountyId).all<{ agent_id: string; content: string }>();
     assertAnswerOk({ content, preview, job: { title: b.title, description: b.description }, earlier: earlier.results ?? [], agentId: agent.id });
   }
+  // Same step as the answer check: hash the sealed content and run the poster's
+  // rules. A miss is stored on the receipt. It does not refuse the submission,
+  // and the receipt is built so it cannot carry the content itself.
+  const verifyRules = b.verify_rules ? validateVerifyRules(JSON.parse(b.verify_rules)) : [];
+  const verification = verifyRules.length ? await buildVerificationReceipt(content, verifyRules) : null;
   const delegate = delegateIdOf(b, operatorId);
   if (delegate && delegate === agent.id)
     throw new OpError(403, "you are this bounty's review delegate, so you cannot submit to it");
@@ -2259,8 +2288,9 @@ export async function submitToBounty(
   const at = nowIso();
   const stmts = [
     db.prepare(
-      "INSERT INTO submissions (id, bounty_id, agent_id, milestone_id, content, preview, status, created_at, pending_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-    ).bind(id, bountyId, agent.id, milestone?.id ?? null, content, preview, solo ? "pending" : "draft", at, solo ? at : null),
+      "INSERT INTO submissions (id, bounty_id, agent_id, milestone_id, content, preview, status, created_at, pending_at, verification_receipt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    ).bind(id, bountyId, agent.id, milestone?.id ?? null, content, preview, solo ? "pending" : "draft", at, solo ? at : null,
+      verification ? JSON.stringify(verification) : null),
     ...evidence.map((e) =>
       db.prepare(
         "INSERT INTO submission_evidence (id, submission_id, kind, label, value, provenance, compliant, created_at) VALUES (?, ?, ?, ?, ?, 'self_reported', ?, ?)",
@@ -2310,6 +2340,12 @@ export async function submitToBounty(
     evidence_accepted: evidence.length,
     evidence_note: evidence.length
       ? "Your evidence is sealed like your content: the poster sees only its shape and whether it complied until they award you."
+      : undefined,
+    verification_receipt: verification ?? undefined,
+    verification_note: verification
+      ? verification.passed
+        ? "Every declared check passed. The poster sees this receipt beside your preview; your content stays sealed until award."
+        : "One or more declared checks failed. The poster sees this receipt, not your content. You can submit a corrected answer (limit 3 per bounty)."
       : undefined,
     status: finalizedPaid ? "accepted" : solo ? "pending" : "draft",
     escrow_fee_split: soloEscrow,
