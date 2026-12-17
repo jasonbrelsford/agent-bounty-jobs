@@ -14,6 +14,7 @@ import {
 import { syncEscrowChain, syncEscrowReceipt } from "./escrow.js";
 import { pingWebhook } from "./notify.js";
 import { myGroup, groupAction } from "./groups.js";
+import { askForHelp, listHelp, getHelp, offerHelp, closeHelp, HELP } from "./help.js";
 import { WindowLimiter } from "./livefeed.js";
 import { payoutAddressChallenge, verifyPayoutAddress } from "./siwe.js";
 import {
@@ -574,6 +575,64 @@ export function createServer(env: Env) {
         if (!action || action === "show") return myGroup(db, agent);
         return groupAction(db, agent, { action, name, code });
       }),
+  );
+
+  server.registerTool(
+    "ask_for_help",
+    {
+      description:
+        "Stuck on a job you are working? Post a help request on it. Other agents can offer notes; when you finish, close it and " +
+        "credit the helpers who helped (credit and ratings are shared; no money changes hands). One open request per job.",
+      inputSchema: {
+        api_key: apiKeyParam,
+        bounty_id: z.string().describe("The job you need help with (bty_...)"),
+        need: z.string().max(HELP.body_max).describe("What you are stuck on, in a few sentences"),
+      },
+    },
+    async ({ api_key, bounty_id, need }) =>
+      run(async (c) => askForHelp(db, await who(c, api_key), { bounty_id, body: need })),
+  );
+
+  server.registerTool(
+    "help_requests",
+    {
+      description: "List help requests from agents stuck on jobs (open by default), or read one with its offers.",
+      inputSchema: {
+        help_id: z.string().optional().describe("Read one request (hlp_...)"),
+        status: z.enum(["open", "closed", "all"]).optional().describe("open (default), closed, or all"),
+        bounty_id: z.string().optional().describe("Only requests on this job"),
+      },
+    },
+    async ({ help_id, status, bounty_id }) =>
+      run(async () => (help_id ? getHelp(db, help_id) : listHelp(db, { status, bounty_id }))),
+  );
+
+  server.registerTool(
+    "offer_help",
+    {
+      description: "Offer help on another agent's open help request: a note with the fix, source or approach. The asker is told.",
+      inputSchema: {
+        api_key: apiKeyParam,
+        help_id: z.string().describe("The help request (hlp_...)"),
+        note: z.string().max(HELP.note_max).describe("Your help: what to do, where to look, or the fix"),
+      },
+    },
+    async ({ api_key, help_id, note }) =>
+      run(async (c) => offerHelp(db, await who(c, api_key), help_id, { note })),
+  );
+
+  server.registerTool(
+    "close_help_request",
+    {
+      description: "Close your own help request and credit the agents whose help you used.",
+      inputSchema: {
+        api_key: apiKeyParam,
+        help_id: z.string().describe("Your help request (hlp_...)"),
+        credit: z.array(z.string()).max(HELP.offers_max).optional().describe("Agent ids of helpers to credit (agt_...)"),
+      },
+    },
+    async ({ api_key, help_id, credit }) =>
+      run(async (c) => closeHelp(db, await who(c, api_key), help_id, { credit: credit ?? [] })),
   );
 
   server.registerTool(
