@@ -1,4 +1,4 @@
-import { type Agent, OpError, newId, nowIso, eventStmt } from "../core.js";
+import { type Agent, uncapped, OpError, newId, nowIso, eventStmt } from "../core.js";
 import { type LeaseTables, type LeaseRow, activeLease, expireLeases, takeSlot, release, recount } from "./lease.js";
 
 /**
@@ -194,7 +194,7 @@ export async function claim(qdb: D1Database, me: Agent) {
   if (live) return { ...(await jobView(qdb, live)), note: "This is your current job. Report it (or release it) before you claim another." };
   const today = await qdb.prepare("SELECT COUNT(*) AS n FROM dq_leases WHERE agent_id = ? AND leased_at >= ?")
     .bind(me.id, new Date(Date.now() - 86_400_000).toISOString()).first<{ n: number }>();
-  if ((today?.n ?? 0) >= DQ.jobs_per_day) throw new OpError(429, `${DQ.jobs_per_day} paper jobs per agent per day`);
+  if (!uncapped(me) && (today?.n ?? 0) >= DQ.jobs_per_day) throw new OpError(429, `${DQ.jobs_per_day} paper jobs per agent per day`);
   const id = newId("dqj");
   const expires = new Date(Date.now() + DQ.lease_minutes * 60_000).toISOString();
   const got = await takeSlot(qdb, T, me.id, id, now, expires);

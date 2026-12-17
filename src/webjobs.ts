@@ -22,6 +22,7 @@
 import {
   type Env, type Agent, OpError, CATEGORIES, LIMITS, postBounty, getBounty, reviewSubmission,
   cancelBounty, violatesHumanPolicy, rewardLabel,
+  uncapped,
 } from "./core.js";
 import { formToken, checkFormToken, enabledProviders } from "./auth.js";
 import { trackPostFunnel } from "./guides.js";
@@ -86,7 +87,7 @@ export async function postJobFromWeb(
     .prepare("SELECT COUNT(*) AS n FROM bounties WHERE poster_id = ? AND created_at > ?")
     .bind(me.id, since)
     .first<{ n: number }>();
-  if ((recent?.n ?? 0) >= WEB_JOBS.per_day)
+  if (!uncapped(me) && (recent?.n ?? 0) >= WEB_JOBS.per_day)
     throw new OpError(429, `You can post ${WEB_JOBS.per_day} jobs a day. Try again tomorrow.`);
 
   const days = Number(form.days ?? WEB_JOBS.deadline_default);

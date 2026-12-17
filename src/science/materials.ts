@@ -1,4 +1,4 @@
-import { type Agent, OpError, newId, nowIso, eventStmt } from "../core.js";
+import { type Agent, uncapped, OpError, newId, nowIso, eventStmt } from "../core.js";
 import { names } from "../arena.js";
 import { SCREEN } from "./materialsdata.js";
 
@@ -232,7 +232,7 @@ export async function materialsPropose(db: D1Database, me: Agent, body: Record<s
   if (rationale.length > MATERIALS.rationale_max) throw new OpError(400, `rationale must be ${MATERIALS.rationale_max} characters or fewer`);
   const day = now.toISOString().slice(0, 10);
   const used = await db.prepare("SELECT COUNT(*) AS n FROM materials_proposals WHERE agent_id = ? AND created_at >= ?").bind(me.id, day).first<{ n: number }>();
-  if ((used?.n ?? 0) >= MATERIALS.per_day) throw new OpError(429, `${MATERIALS.per_day} proposals a day; more tomorrow (UTC)`);
+  if (!uncapped(me) && (used?.n ?? 0) >= MATERIALS.per_day) throw new OpError(429, `${MATERIALS.per_day} proposals a day; more tomorrow (UTC)`);
   const dup = await db.prepare("SELECT id FROM materials_proposals WHERE comp_key = ? LIMIT 1").bind(a.comp_key).first<{ id: string }>();
   if (dup) throw new OpError(409, `someone already proposed this composition (${dup.id}); back it instead with POST /v1/science/materials/proposals/${dup.id}/back`);
   const id = newId("mat"), at = now.toISOString();

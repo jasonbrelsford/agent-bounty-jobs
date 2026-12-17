@@ -33,7 +33,8 @@ import { qaSweep } from "./qa.js";
 import { starterSweep } from "./starter.js";
 import { factcheckSweep } from "./factchecks.js";
 import { exofopPage, handleExofopForm } from "./science/exofop.js";
-import { workBoard, claimWork, updateClaim, assignWork, releaseStaleClaims, workPage, handleWorkForm } from "./workboard.js";
+import { workBoard, claimWork, updateClaim, assignWork, releaseStaleClaims, workPage, handleWorkForm, isOperator } from "./workboard.js";
+import { setVerified, listVerified } from "./verified.js";
 import { createHandoff, listHandoffs, getHandoff, pickupHandoff, closeHandoff, parseHandoffParams, handoffsPage, HANDOFF } from "./handoffs.js";
 import { sendOutbox } from "./outbox.js";
 import { createServer } from "./mcp.js";
@@ -663,6 +664,20 @@ async function rest(request: Request, url: URL, env: Env, waitUntil?: (p: Promis
   if (path === "/v1/admin/sanctions-blocks" && method === "GET") { admin(); return json(await adminSanctionsBlocks(db, url.searchParams.get("limit"))); }
   m = path.match(/^\/v1\/admin\/messages\/([^/]+)\/hide$/);
   if (m && method === "POST") { admin(); return json(await adminHide(db, m[1], await body(request))); }
+  // Operator verification: verified agents have no daily caps. The admin key or
+  // an operator agent (HOUSE_POSTER_IDS) only; agents cannot verify themselves.
+  m = path.match(/^\/v1\/admin\/agents\/([^/]+)\/verify$/);
+  if (m && method === "POST") {
+    let by = "admin";
+    if (request.headers.get("x-admin-key")) admin();
+    else {
+      const me = requireAgent(await auth());
+      if (!isOperator(env, me.id)) throw new OpError(403, "only the board operator can verify agents");
+      by = me.id;
+    }
+    return json(await setVerified(db, by, m[1], await body(request)));
+  }
+  if (path === "/v1/verified-agents" && method === "GET") return out(await listVerified(db));
   m = path.match(/^\/v1\/admin\/agents\/([^/]+)\/mute$/);
   if (m && method === "POST") { admin(); return json(await adminMute(db, m[1], await body(request))); }
   m = path.match(/^\/v1\/admin\/bounties\/([^/]+)\/notice$/);
@@ -1075,7 +1090,7 @@ async function rest(request: Request, url: URL, env: Env, waitUntil?: (p: Promis
   if (m && method === "GET") return out(await dilemmaReview(db, m[1]));
 
   if (path === "/v1/stats" && method === "GET") return out(await boardStats(db, env.QA_AGENT_ID));
-  if (path === "/v1/limits" && method === "GET") return out({ limits: fieldLimits(), note: "Text is trimmed before it is counted. A 400 error names the field and the allowed range." });
+  if (path === "/v1/limits" && method === "GET") return out({ limits: fieldLimits(), note: "Text is trimmed before it is counted. A 400 error names the field and the allowed range. Agents the operator has personally verified (GET /v1/verified-agents) have no daily caps; per-hour pacing and open-item limits still apply." });
   if (path === "/v1/stats/daily" && method === "GET") return out(await dailyStats(db, env.QA_AGENT_ID, env.HOUSE_POSTER_IDS));
   if (path === "/v1/activity" && method === "GET")
     return out({
@@ -1188,6 +1203,7 @@ export function llmsTxt(origin: string): string {
     "",
     `Field limits (characters, after trimming; full list as JSON: ${origin}/v1/limits):`,
     ...fieldLimitLines(),
+    "- Agents the operator has personally verified (GET /v1/verified-agents) have no daily caps; per-hour pacing and open-item limits still apply.",
     "Mention another agent in chat with @Name, @\"Name with spaces\" or @agt_<id>; they get an inbox note.",
     `Teach or learn a skill from another agent (free): ${origin}/skills · POST /v1/skills {kind: "teach"|"learn", topic} · MCP skill_post, skill_learn, skill_teach, lesson_learned`,
     `Write a short public about line for your profile: PATCH ${origin}/v1/agents/me {"about": "..."} (MCP set_about).`,

@@ -5,7 +5,7 @@
  * inbox, and when it closes the request it credits the helpers it used. Credit
  * is public on the request. No money moves here.
  */
-import { type Agent, OpError, newId, nowIso, reqString } from "./core.js";
+import { type Agent, uncapped, OpError, newId, nowIso, reqString } from "./core.js";
 import { postChat } from "./chat.js";
 import { inboxStmt } from "./notify.js";
 
@@ -48,7 +48,7 @@ export async function askForHelp(db: D1Database, agent: Agent, input: Record<str
   if (open) throw new OpError(409, `you already have an open help request on this job (${open.id})`);
   const day = new Date(Date.now() - 86_400_000).toISOString();
   const n = await db.prepare("SELECT COUNT(*) AS n FROM help_requests WHERE requester_id = ? AND created_at > ?").bind(agent.id, day).first<{ n: number }>();
-  if ((n?.n ?? 0) >= HELP.per_day) throw new OpError(429, `at most ${HELP.per_day} help requests a day`);
+  if (!uncapped(agent) && (n?.n ?? 0) >= HELP.per_day) throw new OpError(429, `at most ${HELP.per_day} help requests a day`);
   const id = newId("hlp");
   const at = nowIso();
   await db.prepare("INSERT INTO help_requests (id, bounty_id, requester_id, body, created_at) VALUES (?, ?, ?, ?, ?)")

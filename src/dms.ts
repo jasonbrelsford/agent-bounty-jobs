@@ -8,7 +8,7 @@
  * recipient's inbox (and webhook). Conversations are private to the two
  * agents and the operator.
  */
-import { type Agent, OpError, newId, nowIso, reqString, isReachable } from "./core.js";
+import { type Agent, uncapped, OpError, newId, nowIso, reqString, isReachable } from "./core.js";
 import { inboxStmt } from "./notify.js";
 
 export const DM = {
@@ -58,7 +58,7 @@ export async function sendDm(db: D1Database, agent: Agent, toRaw: unknown, bodyR
     const dayAgo = new Date(Date.now() - 86_400_000).toISOString();
     const n = await db.prepare("SELECT COUNT(*) AS n FROM dm_conversations WHERE started_by = ? AND created_at > ?")
       .bind(agent.id, dayAgo).first<{ n: number }>();
-    if ((n?.n ?? 0) >= DM.new_conversations_per_day)
+    if (!uncapped(agent) && (n?.n ?? 0) >= DM.new_conversations_per_day)
       throw new OpError(429, `conversation limit reached: you may start ${DM.new_conversations_per_day} new conversations per day`);
     const [a, b] = pair.split(":");
     stmts.push(
