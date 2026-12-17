@@ -53,6 +53,29 @@ test("a bot submits a labelled draft, once per job", async () => {
   assert.equal(again.reason, "no workable jobs");
 });
 
+test("after the poster rejects a draft, one revision answers the review, then the bots stop", async () => {
+  const db = makeD1();
+  await seed(db);
+  const p = await agent(db, "revise-poster");
+  const id = await freeJob(db, p, "Write a short FAQ for a sponsor page", "Acceptance: at least five questions, one on who pays winners.");
+  const content = "Q: Is entry free? A: Yes. Q: Who pays winners? A: The sponsor. Q: How is work checked? A: By the poster. Q: Can humans join? A: Yes. Q: Where are results? A: On the results page.";
+  await workTick(env(db), T0, { ask: () => reply({ action: "submit", summary: "covers 5 questions incl. who pays", content }) });
+  const reject = () => db.prepare("UPDATE submissions SET status = 'rejected', review_note = 'Needs an answer on verification.', reviewed_at = ? WHERE bounty_id = ? AND status = 'pending'").bind(new Date().toISOString(), id).run();
+  await reject();
+  const later = new Date(T0.getTime() + 20 * 60_000);
+  const jobs = await workableJobs(db, null, later);
+  assert.deepEqual(jobs.map((j) => j.id), [id]);
+  assert.equal(jobs[0].review_note, "Needs an answer on verification.");
+  let seen = "";
+  const r = await workTick(env(db), later, { ask: () => async (_s, user) => { seen = user; return { text: JSON.stringify({ action: "submit", summary: "covers verification now", content }) }; } });
+  assert.equal(r.done[0].action, "work");
+  assert.match(seen, /rejected an earlier house-bot draft[\s\S]*Needs an answer on verification/);
+  const rev = await db.prepare("SELECT preview FROM submissions WHERE bounty_id = ? AND status = 'pending'").bind(id).first();
+  assert.match(rev.preview, /^Revision\. covers verification now/);
+  await reject();
+  assert.deepEqual(await workableJobs(db, null, new Date(later.getTime() + 20 * 60_000)), []);
+});
+
 test("a job claimed by one cron minute is not worked by an overlapping one", async () => {
   const db = makeD1();
   await seed(db);
