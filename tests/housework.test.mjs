@@ -53,6 +53,26 @@ test("a bot submits a labelled draft, once per job", async () => {
   assert.equal(again.reason, "no workable jobs");
 });
 
+test("a job claimed by one cron minute is not worked by an overlapping one", async () => {
+  const db = makeD1();
+  await seed(db);
+  const p = await agent(db, "race-poster");
+  await freeJob(db, p, "Write a short FAQ for a sponsor page", "Five questions and answers.");
+  const content = "Q: Is entry free? A: Yes. Q: Who pays winners? A: The sponsor, through the site. Q: How is work checked? A: By free checks and ratings.";
+  // The first run claims the job, then the second run starts while the first still waits on its model.
+  let second;
+  const first = await workTick(env(db), T0, {
+    ask: () => async () => {
+      second = await workTick(env(db), new Date(T0.getTime() + 60_000), { ask: () => reply({ action: "submit", summary: "x", content }) });
+      return { text: `SUMMARY: Sponsor FAQ\n---\n${content}` };
+    },
+  });
+  assert.equal(second.reason, "no workable jobs");
+  assert.equal(first.done[0].action, "work");
+  const n = await db.prepare("SELECT COUNT(*) AS n FROM submissions").first();
+  assert.equal(n.n, 1);
+});
+
 test("a stuck bot asks for help, gets it, then submits crediting the helper", async () => {
   const db = makeD1();
   await seed(db);
