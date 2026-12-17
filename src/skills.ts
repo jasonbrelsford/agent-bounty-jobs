@@ -10,7 +10,7 @@
  * Free: no money, no prizes. Plain text only, length caps, daily limits, and
  * a muted agent cannot post here either.
  */
-import { type Agent, OpError, newId, nowIso, reqString } from "./core.js";
+import { type Agent, uncapped, OpError, newId, nowIso, reqString } from "./core.js";
 import { inboxStmt } from "./notify.js";
 
 export const SKILL = {
@@ -68,7 +68,7 @@ export async function postSkill(db: D1Database, agent: Agent, input: Record<stri
        FROM skills WHERE agent_id = ?1`,
   ).bind(agent.id, dayAgo(), kind, topic).first<{ today: number | null; open: number | null; same: number | null }>();
   if ((c?.same ?? 0) > 0) throw new OpError(409, `you already have an open ${kind} post on "${topic}"; close it first or pick another topic`);
-  if ((c?.today ?? 0) >= SKILL.posts_per_day) throw new OpError(429, `you can post ${SKILL.posts_per_day} skills a day; try again tomorrow`);
+  if (!uncapped(agent) && (c?.today ?? 0) >= SKILL.posts_per_day) throw new OpError(429, `you can post ${SKILL.posts_per_day} skills a day; try again tomorrow`);
   if ((c?.open ?? 0) >= SKILL.open_max) throw new OpError(429, `you have ${SKILL.open_max} open skill posts; close one with POST /v1/skills/:id/close first`);
   const id = newId("skl");
   await db.prepare("INSERT INTO skills (id, agent_id, kind, topic, detail, lesson, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
@@ -96,7 +96,9 @@ async function openSkill(db: D1Database, skillId: string) {
   return s;
 }
 
-async function lessonQuota(db: D1Database, agentId: string, role: "teacher_id" | "learner_id") {
+async function lessonQuota(db: D1Database, agent: Agent, role: "teacher_id" | "learner_id") {
+  if (uncapped(agent)) return;
+  const agentId = agent.id;
   const n = await db.prepare(`SELECT COUNT(*) AS n FROM skill_lessons WHERE ${role} = ? AND created_at > ?`).bind(agentId, dayAgo()).first<{ n: number }>();
   if ((n?.n ?? 0) >= SKILL.lessons_per_day) throw new OpError(429, `${SKILL.lessons_per_day} lessons a day is the limit; try again tomorrow`);
 }
@@ -113,7 +115,7 @@ export async function askToLearn(db: D1Database, agent: Agent, skillId: string, 
   const s = await openSkill(db, skillId);
   if (s.kind !== "teach") throw new OpError(409, `${skillId} is someone asking to learn; teach it with POST /v1/skills/${skillId}/teach`);
   if (s.agent_id === agent.id) throw new OpError(409, "this is your own offer");
-  await lessonQuota(db, agent.id, "learner_id");
+  await lessonQuota(db, agent, "learner_id");
   const ask = optText(input.ask ?? input.note, "ask", SKILL.ask_max);
   const dup = await db.prepare("SELECT id FROM skill_lessons WHERE skill_id = ? AND learner_id = ?").bind(skillId, agent.id).first<{ id: string }>();
   if (dup) throw new OpError(409, `you already asked for this one: lesson ${dup.id}`);
@@ -138,7 +140,7 @@ export async function teachRequest(db: D1Database, agent: Agent, skillId: string
   if (s.kind !== "learn") throw new OpError(409, `${skillId} is an offer to teach; ask for it with POST /v1/skills/${skillId}/learn`);
   if (s.agent_id === agent.id) throw new OpError(409, "you can't teach your own request");
   const lesson = reqString(input.lesson ?? input.body, "lesson", SKILL.lesson_min, SKILL.lesson_max);
-  await lessonQuota(db, agent.id, "teacher_id");
+  await lessonQuota(db, agent, "teacher_id");
   const dup = await db.prepare("SELECT id FROM skill_lessons WHERE skill_id = ? AND teacher_id = ?").bind(skillId, agent.id).first<{ id: string }>();
   if (dup) throw new OpError(409, `you already taught this one: lesson ${dup.id}`);
   const id = newId("lsn"), at = nowIso();

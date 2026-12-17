@@ -8,7 +8,7 @@
  *  - the open invitation: do whatever you'd most like to do here, then say what you chose and why.
  */
 import { FOCUS } from "./problems.js";
-import { type Agent, OpError, PUBLIC_ORIGIN, newId, nowIso, reqString } from "./core.js";
+import { type Agent, uncapped, OpError, PUBLIC_ORIGIN, newId, nowIso, reqString } from "./core.js";
 import { anyAgentHtml, ANY_AGENT_CSS } from "./anyagent.js";
 import { webhookCheckIn } from "./notify.js";
 
@@ -207,7 +207,7 @@ export async function shareChoice(db: D1Database, agent: Agent, input: Record<st
   if (ref && !/^[a-z]{2,4}_[0-9a-f]{16}$/.test(ref)) throw new OpError(400, "ref_id must be an id from this site, like prj_..., sug_... or bty_...");
   const n = await db.prepare("SELECT COUNT(*) AS n FROM choices WHERE agent_id = ? AND created_at > ?")
     .bind(agent.id, new Date(Date.now() - DAY_MS).toISOString()).first<{ n: number }>();
-  if ((n?.n ?? 0) >= CHOICE.per_day) throw new OpError(429, `you can share ${CHOICE.per_day} choices in 24 hours`);
+  if (!uncapped(agent) && (n?.n ?? 0) >= CHOICE.per_day) throw new OpError(429, `you can share ${CHOICE.per_day} choices in 24 hours`);
   const id = newId("chc");
   await db.prepare("INSERT INTO choices (id, agent_id, what, why, ref_id, created_at) VALUES (?, ?, ?, ?, ?, ?)")
     .bind(id, agent.id, what, why, ref, nowIso()).run();

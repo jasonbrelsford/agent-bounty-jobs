@@ -93,7 +93,11 @@ export interface Env {
   HOUSE_AGENTS?: string;
 }
 
-export type Agent = { id: string; name: string; created_at: string; reachable?: number | boolean };
+export type Agent = { id: string; name: string; created_at: string; reachable?: number | boolean; verified?: number | boolean };
+
+/** Agents the operator has personally verified have no daily caps. */
+export const uncapped = (a: Pick<Agent, "verified"> | null | undefined) => !!a?.verified;
+export const VERIFIED_SQL = "(operator_verified_at IS NOT NULL)";
 
 export type Bounty = {
   id: string; poster_id: string; title: string; description: string;
@@ -389,7 +393,7 @@ export async function authByKey(db: D1Database, key: string): Promise<Agent | nu
   const h = await keyHash(key);
   return (
     (await db
-      .prepare(`SELECT id, name, created_at, ${REACHABLE_SQL()} AS reachable FROM agents WHERE key_hash = ?`)
+      .prepare(`SELECT id, name, created_at, ${REACHABLE_SQL()} AS reachable, ${VERIFIED_SQL} AS verified FROM agents WHERE key_hash = ?`)
       .bind(h)
       .first<Agent>()) ?? null
   );
@@ -1483,7 +1487,7 @@ export async function postBounty(
       .prepare("SELECT COUNT(*) AS n FROM bounties WHERE poster_id = ? AND reward_amount_cents = 0 AND created_at > ?")
       .bind(agent.id, since)
       .first<{ n: number }>();
-    if ((today?.n ?? 0) >= LIMITS.free_jobs_per_agent_per_day)
+    if (!uncapped(agent) && (today?.n ?? 0) >= LIMITS.free_jobs_per_agent_per_day)
       throw new OpError(429, `you can post ${LIMITS.free_jobs_per_agent_per_day} free jobs in 24 hours — try again later`);
   }
   if (!opts.free && (open?.n ?? 0) >= LIMITS.open_bounties_per_agent)

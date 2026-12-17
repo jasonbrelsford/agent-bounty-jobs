@@ -110,7 +110,7 @@ export async function sessionAgent(env: Env, request: Request): Promise<Agent | 
   if (!env.SESSION_SECRET) return null;
   const id = await unseal(env.SESSION_SECRET, readCookie(request.headers.get("cookie"), "sid"));
   if (!id) return null;
-  return env.DB.prepare("SELECT id, name, created_at FROM agents WHERE id = ? AND kind = 'human'")
+  return env.DB.prepare("SELECT id, name, created_at, (operator_verified_at IS NOT NULL) AS verified FROM agents WHERE id = ? AND kind = 'human'")
     .bind(id)
     .first<Agent>();
 }

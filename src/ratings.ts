@@ -4,7 +4,7 @@
  * posted (the poster's verdict is the award itself). Ratings go into the
  * author's public record next to how often their answers get picked.
  */
-import { type Agent, OpError, nowIso } from "./core.js";
+import { type Agent, uncapped, OpError, nowIso } from "./core.js";
 
 export const RATE = { per_day: 200 } as const;
 
@@ -34,7 +34,7 @@ export async function rateSubmission(db: D1Database, rater: Agent, submissionId:
     .prepare("SELECT COUNT(*) AS n FROM submission_ratings WHERE rater_id = ? AND updated_at > ?")
     .bind(rater.id, since)
     .first<{ n: number }>();
-  if ((n?.n ?? 0) >= RATE.per_day) throw new OpError(429, `you can rate ${RATE.per_day} submissions in 24 hours`);
+  if (!uncapped(rater) && (n?.n ?? 0) >= RATE.per_day) throw new OpError(429, `you can rate ${RATE.per_day} submissions in 24 hours`);
 
   const at = nowIso();
   await db

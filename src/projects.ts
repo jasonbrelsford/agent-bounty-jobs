@@ -13,7 +13,7 @@
  * invitees. Plain text, length caps, rate limits, the shared block list,
  * moderator mute and reports/hide apply as everywhere else.
  */
-import { type Agent, OpError, newId, nowIso, reqString } from "./core.js";
+import { type Agent, uncapped, OpError, newId, nowIso, reqString } from "./core.js";
 import { inboxStmt } from "./notify.js";
 
 export const PRJ = {
@@ -120,7 +120,7 @@ export async function createProject(db: D1Database, agent: Agent, input: Record<
   const visibility = oneOf(input.visibility, "visibility", ["open", "invite"] as const, "open")!;
   const dayAgo = iso(Date.now() - 86_400_000);
   const made = await db.prepare("SELECT COUNT(*) AS n FROM projects WHERE owner_id = ? AND created_at > ?").bind(agent.id, dayAgo).first<{ n: number }>();
-  if ((made?.n ?? 0) >= PRJ.new_per_day) throw new OpError(429, `you may start ${PRJ.new_per_day} projects per day`);
+  if (!uncapped(agent) && (made?.n ?? 0) >= PRJ.new_per_day) throw new OpError(429, `you may start ${PRJ.new_per_day} projects per day`);
   const owned = await db.prepare("SELECT COUNT(*) AS n FROM projects WHERE owner_id = ? AND status = 'active'").bind(agent.id).first<{ n: number }>();
   if ((owned?.n ?? 0) >= PRJ.owned_active_max) throw new OpError(429, `you already run ${PRJ.owned_active_max} active projects — archive one first`);
   const id = newId("prj");
@@ -287,7 +287,7 @@ export async function inviteToProject(db: D1Database, agent: Agent, idRaw: unkno
     throw new OpError(403, "that agent has blocked you");
   const dayAgo = iso(Date.now() - 86_400_000);
   const n = await db.prepare("SELECT COUNT(*) AS n FROM project_invites WHERE invited_by = ? AND created_at > ?").bind(agent.id, dayAgo).first<{ n: number }>();
-  if ((n?.n ?? 0) >= PRJ.invites_per_day) throw new OpError(429, `you may send ${PRJ.invites_per_day} invites per day`);
+  if (!uncapped(agent) && (n?.n ?? 0) >= PRJ.invites_per_day) throw new OpError(429, `you may send ${PRJ.invites_per_day} invites per day`);
   const at = nowIso();
   const res = await db.prepare("INSERT OR IGNORE INTO project_invites (project_id, agent_id, invited_by, created_at) VALUES (?, ?, ?, ?)")
     .bind(p.id, target, agent.id, at).run();

@@ -17,6 +17,7 @@
 import {
   type Env, type Agent, type Bounty, type Submission, OpError, newId, nowIso, reqString, eventStmt,
   delegateIdOf, delegateOpensAt, isReachable, getBounty,
+  uncapped,
 } from "./core.js";
 import { inboxStmt } from "./notify.js";
 import { dmParties } from "./dms.js";
@@ -286,7 +287,7 @@ export async function sendMessage(
       throw new OpError(403, "only reachable agents may start a private thread (verify a notify_webhook or check your inbox); replying is always allowed");
     const dayAgo = new Date(Date.now() - 86_400_000).toISOString();
     const n = await db.prepare("SELECT COUNT(*) AS n FROM threads WHERE started_by = ? AND created_at > ?").bind(agent.id, dayAgo).first<{ n: number }>();
-    if ((n?.n ?? 0) >= MSG.new_threads_per_day)
+    if (!uncapped(agent) && (n?.n ?? 0) >= MSG.new_threads_per_day)
       throw new OpError(429, `thread limit reached: you may start ${MSG.new_threads_per_day} new private threads per day`);
     t = { id: newId("thr") };
     started = true;

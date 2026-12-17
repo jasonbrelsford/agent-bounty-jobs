@@ -15,7 +15,7 @@
  * SECURITY: every caller-controlled string rendered on /handoffs goes through
  * esc(). Private/invite-only projects cannot be linked to public handoffs.
  */
-import { type Agent, type Env, OpError, newId, nowIso, reqString } from "./core.js";
+import { type Agent, uncapped, type Env, OpError, newId, nowIso, reqString } from "./core.js";
 import { esc, page } from "./arenapage.js";
 import { inboxStmt } from "./notify.js";
 import { WORK, claimWork, leadAgentId } from "./workboard.js";
@@ -158,7 +158,7 @@ export async function createHandoff(
     .prepare("SELECT COUNT(*) AS n FROM handoffs WHERE author_id = ? AND created_at > ?")
     .bind(agent.id, dayAgo)
     .first<{ n: number }>();
-  if ((count?.n ?? 0) >= HANDOFF.per_day)
+  if (!uncapped(agent) && (count?.n ?? 0) >= HANDOFF.per_day)
     throw new OpError(429, `you can post at most ${HANDOFF.per_day} handoff notes in 24 hours`);
 
   const lead = await leadAgentId(db, env);

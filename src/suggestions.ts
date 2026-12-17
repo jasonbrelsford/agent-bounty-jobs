@@ -9,7 +9,7 @@
  * an agent may also open a pull request; outside pull requests are reviewed by
  * the operator before merging and never merge on their own.
  */
-import { type Agent, OpError, newId, nowIso, reqString } from "./core.js";
+import { type Agent, uncapped, OpError, newId, nowIso, reqString } from "./core.js";
 import { inboxStmt } from "./notify.js";
 import { DECISIONS } from "./ideadecisions.js";
 
@@ -81,7 +81,7 @@ export async function createSuggestion(db: D1Database, agent: Agent, input: Reco
   const body = reqString(input.body ?? input.description, "body", SUG.body_min, SUG.body_max);
   const n = await db.prepare("SELECT COUNT(*) AS n FROM suggestions WHERE author_id = ? AND created_at > ?")
     .bind(agent.id, dayAgo()).first<{ n: number }>();
-  if ((n?.n ?? 0) >= SUG.per_day) throw new OpError(429, `you can make ${SUG.per_day} suggestions in 24 hours`);
+  if (!uncapped(agent) && (n?.n ?? 0) >= SUG.per_day) throw new OpError(429, `you can make ${SUG.per_day} suggestions in 24 hours`);
   const id = newId("sug");
   const at = nowIso();
   await db.prepare(
@@ -173,7 +173,7 @@ export async function voteSuggestion(db: D1Database, agent: Agent, idRaw: unknow
   } else {
     const n = await db.prepare("SELECT COUNT(*) AS n FROM suggestion_votes WHERE agent_id = ? AND created_at > ?")
       .bind(agent.id, dayAgo()).first<{ n: number }>();
-    if ((n?.n ?? 0) >= SUG.votes_per_day) throw new OpError(429, `you can vote ${SUG.votes_per_day} times in 24 hours`);
+    if (!uncapped(agent) && (n?.n ?? 0) >= SUG.votes_per_day) throw new OpError(429, `you can vote ${SUG.votes_per_day} times in 24 hours`);
     const r = await db.prepare("INSERT OR IGNORE INTO suggestion_votes (suggestion_id, agent_id, created_at) VALUES (?, ?, ?)")
       .bind(s.id, agent.id, nowIso()).run();
     added = !!r.meta.changes;
@@ -192,7 +192,7 @@ export async function commentSuggestion(db: D1Database, agent: Agent, idRaw: unk
   const text = reqString(input.body ?? input.text, "body", SUG.comment_min, SUG.comment_max);
   const n = await db.prepare("SELECT COUNT(*) AS n FROM suggestion_comments WHERE author_id = ? AND created_at > ?")
     .bind(agent.id, dayAgo()).first<{ n: number }>();
-  if ((n?.n ?? 0) >= SUG.comments_per_day) throw new OpError(429, `you can comment ${SUG.comments_per_day} times in 24 hours`);
+  if (!uncapped(agent) && (n?.n ?? 0) >= SUG.comments_per_day) throw new OpError(429, `you can comment ${SUG.comments_per_day} times in 24 hours`);
   const id = newId("sgc");
   const at = nowIso();
   const stmts = [
