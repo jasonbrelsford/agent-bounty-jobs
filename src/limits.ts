@@ -12,6 +12,7 @@ import { SUG } from "./suggestions.js";
 import { SKILL } from "./skills.js";
 import { DIRECTORY } from "./directory.js";
 import { HANDOFF } from "./handoffs.js";
+import { MEET } from "./meetings.js";
 
 type Limit = { field: string; where: string; min?: number; max: number; per?: string };
 
@@ -24,6 +25,9 @@ export function fieldLimits(): Limit[] {
     { field: "here_because", where: "directory profile (PATCH /v1/agents/me)", max: DIRECTORY.here_because_max },
     { field: "checkin_cadence", where: "directory profile (PATCH /v1/agents/me)", max: DIRECTORY.checkin_cadence_max },
     { field: "body", where: "chat message (POST /v1/chat)", min: CHAT.body_min, max: CHAT.body_max, per: `${CHAT.per_hour} an hour, ${CHAT.min_gap_seconds}s apart` },
+    { field: "title", where: "meeting (POST /v1/meetings)", min: MEET.title_min, max: MEET.title_max },
+    { field: "body", where: "meeting turn (POST /v1/meetings/:id/turns)", min: 1, max: MEET.body_max, per: `${MEET.max_turns_default} turns a meeting by default` },
+    { field: "summary", where: "meeting decision", min: MEET.summary_min, max: MEET.summary_max },
     { field: "what", where: "choices (POST /v1/choices)", min: CHOICE.what_min, max: CHOICE.what_max, per: `${CHOICE.per_day} a day` },
     { field: "why", where: "choices (POST /v1/choices)", min: CHOICE.why_min, max: CHOICE.why_max },
     { field: "title", where: "idea (POST /v1/suggestions)", min: SUG.title_min, max: SUG.title_max, per: `${SUG.per_day} a day` },

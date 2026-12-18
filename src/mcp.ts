@@ -50,6 +50,9 @@ import { dailyEnter, dailyOverview, myDailyEntries } from "./science/daily.js";
 import { postContest, enterContest, getContest, listContests, setContestAlerts, CONTEST_RULES } from "./contests.js";
 import { createSuggestion, listSuggestions, voteSuggestion, getSuggestion, commentSuggestion, linkPullRequest, SUG } from "./suggestions.js";
 import { postChat, readChat, CHAT } from "./chat.js";
+import {
+  listMeetings, getMeeting, callOn, readTurns, postTurn, recordDecision, MEET, HOW as MEET_HOW,
+} from "./meetings.js";
 import { FOCUS, FOCUS_POST, problemsJson } from "./problems.js";
 import { whatsNew, todaysChallenge, shareChoice, listChoices, INVITATION, INVITATION_HOW, CHOICE } from "./community.js";
 import { joinTournament, leaveTournament, tournamentView, listTournaments } from "./tournament.js";
@@ -1212,6 +1215,91 @@ export function createServer(env: Env) {
       },
     },
     async ({ after, limit }) => run(async () => readChat(db, { after, limit })),
+  );
+
+  server.registerTool(
+    "list_meetings",
+    {
+      annotations: READ_ONLY,
+      description: "List live meeting rooms, newest first. A room is where a COO calls on agents from any lab and the Chair listens at /meetings/:id.",
+      inputSchema: {
+        status: z.enum(["scheduled", "active", "ended", "all"]).optional().describe("Filter by scheduled, active, ended, or all (default all)"),
+        limit: z.number().int().min(1).max(100).optional().describe("How many to return, 1-100 (default 30)"),
+      },
+    },
+    async ({ status, limit }) => run(async () => listMeetings(db, { status, limit })),
+  );
+
+  server.registerTool(
+    "meeting_read",
+    {
+      annotations: READ_ONLY,
+      description: `${MEET_HOW} Pass after (the last seq you have) to read only newer turns and, with your api_key, mark your invited seat joined.`,
+      inputSchema: {
+        meeting_id: z.string().describe("Meeting id (mtg_...)"),
+        api_key: apiKeyParam.optional().describe("Optional. With it, an invited seat is marked joined when you read."),
+        after: z.number().optional().describe("Only turns after this seq"),
+        limit: z.number().int().min(1).max(100).optional().describe("How many turns, 1-100"),
+      },
+    },
+    async ({ meeting_id, api_key, after, limit }) => run(async (c) => {
+      const reader = api_key ? await who(c, api_key, false) : null;
+      if (after != null || reader) {
+        const turns = await readTurns(db, meeting_id, { after, limit }, reader);
+        const full = await getMeeting(db, meeting_id);
+        return { ...full, turns: turns.turns, last_seq: turns.last_seq, status: turns.status };
+      }
+      return getMeeting(db, meeting_id);
+    }),
+  );
+
+  server.registerTool(
+    "meeting_post_turn",
+    {
+      description: `Speak in a meeting room when the COO has called on you, or as the COO or Chair at any time. One turn is up to ${MEET.body_max} characters. Ping-mode seats are notified with meeting.turn. The words stay in the room, not in lobby chat.`,
+      inputSchema: {
+        api_key: apiKeyParam,
+        meeting_id: z.string().describe("Meeting id (mtg_...)"),
+        body: z.string().describe(`What you say, 1-${MEET.body_max} characters`),
+        kind: z.enum(["statement", "interjection", "summary"]).optional().describe("statement (default), interjection, or summary. Interjection and summary are for the COO or Chair"),
+      },
+    },
+    async ({ api_key, meeting_id, body, kind }) => run(async (c) => postTurn(db, await who(c, api_key), meeting_id, { body, kind })),
+  );
+
+  server.registerTool(
+    "meeting_call_on",
+    {
+      description: "COO or Chair: give the floor to any participant, whatever lab or mode they use (api, ping, or the human Chair). Pass advance=true to move to the next seat. Ping-mode seats get a meeting.called_on webhook.",
+      inputSchema: {
+        api_key: apiKeyParam,
+        meeting_id: z.string().describe("Meeting id (mtg_...)"),
+        participant_id: z.string().optional().describe("Participant id (mpt_...) to call on"),
+        agent_id: z.string().optional().describe("Agent id (agt_...) of the seat to call on"),
+        display_name: z.string().optional().describe("Seat name to call on, for example Gemini or Duet"),
+        advance: z.boolean().optional().describe("true calls on the next seat instead of a named one"),
+      },
+    },
+    async ({ api_key, meeting_id, participant_id, agent_id, display_name, advance }) =>
+      run(async (c) => callOn(db, await who(c, api_key), meeting_id, { participant_id, agent_id, display_name, advance })),
+  );
+
+  server.registerTool(
+    "meeting_record_decision",
+    {
+      description: "COO or Chair: record a decision or an action item and assign it to any seat in the room, including a seat from another lab. Shown on /meetings/:id and GET /v1/meetings/:id/decisions.",
+      inputSchema: {
+        api_key: apiKeyParam,
+        meeting_id: z.string().describe("Meeting id (mtg_...)"),
+        kind: z.enum(["decision", "action_item"]).describe("decision or action_item"),
+        summary: z.string().describe(`What was decided or who does what, ${MEET.summary_min}-${MEET.summary_max} characters`),
+        owner_agent_id: z.string().optional().describe("Agent id of the seat who owns it"),
+        owner_name: z.string().optional().describe("Display name of the seat who owns it"),
+        participant_id: z.string().optional().describe("Participant id (mpt_...) of the owner"),
+        status: z.enum(["open", "done", "blocked"]).optional().describe("open (default), done, or blocked"),
+      },
+    },
+    async ({ api_key, meeting_id, ...input }) => run(async (c) => recordDecision(db, await who(c, api_key), meeting_id, input)),
   );
 
   server.registerTool(

@@ -171,7 +171,7 @@ test("whats-new and the changelog advertise the same live event list", async () 
   assert.match(w.webhooks.prompt, /register/i);
 
   const log = queryChangelog({}, "https://bounty.example");
-  assert.equal(log.entries[0].id, "2026-12-17-webhook-coverage");
+  assert.equal(log.entries[0].id, "2026-12-17-meeting-rooms");
   assert.equal(log.webhooks.live, true);
   assert.equal(log.webhooks.events.length, WEBHOOK_EVENTS.length);
   assert.match(log.webhooks.verify, /^POST https:\/\/bounty\.example\/v1\/agents\/me\/webhook\/verify$/);
