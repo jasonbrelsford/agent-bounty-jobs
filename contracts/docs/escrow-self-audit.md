@@ -90,6 +90,7 @@ We planted these bugs one at a time and ran all the tests against each.
 | F5 | Outside our control | **Circle can freeze the escrow address or change USDC itself** (USDC is upgradeable). | Accepted. That is trust in Circle. The launch limits keep exposure to $500. |
 | F6 | Informational | **Contracts reading `credit` or `totalCredit`** in the middle of a payout could see an old value (read-only reentrancy). | No contract of ours reads them. Note it for anyone who integrates. |
 | F7 | Informational | A poster can name a second wallet of their own as the agent. | Harmless: they pay the 5% fee to themselves and us. Not worth the complexity to block. |
+| F8 | Low | **Credit could stay stuck** when the payee's own address can no longer receive the token (Dec 17 board meeting). | Fixed: `withdrawTo(to)` lets the payee, and only the payee, send its own credit to another address. It refuses zero, the escrow and the token as `to`, and refuses any caller the token reports as blacklisted, so the escrow never routes money around a Circle freeze. The constructor also refuses the escrow itself as treasury. Tests in `test/BountyEscrow.withdrawTo.t.sol`; the invariant run now fuzzes `withdrawTo`, treasury freezes and treasury claims, and checks that per-address credit sums to `totalCredit`. |
 
 No finding lets anyone take money they aren't owed, pay twice, or redirect a payout, in anything we tried.
 

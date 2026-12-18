@@ -24,6 +24,11 @@ contract MockUSDC is ERC20 {
         frozen[who] = on;
     }
 
+    /// Same name and answer as Circle's FiatToken.
+    function isBlacklisted(address who) external view returns (bool) {
+        return frozen[who];
+    }
+
     function setPaused(bool on) external {
         paused = on;
     }

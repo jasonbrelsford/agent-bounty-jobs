@@ -97,3 +97,38 @@ contract LyingFalseToken is ERC20 {
         return lie ? false : ok;
     }
 }
+
+/// A token that refuses to deliver to chosen addresses and has no isBlacklisted():
+/// stands in for a payee address that can no longer receive the token.
+contract PickyToken is ERC20 {
+    mapping(address => bool) public refuseTo;
+
+    constructor() ERC20("Picky USDC", "USDC") {}
+
+    function decimals() public pure override returns (uint8) {
+        return 6;
+    }
+
+    function mint(address to, uint256 amount) external {
+        _mint(to, amount);
+    }
+
+    function setRefuseTo(address who, bool on) external {
+        refuseTo[who] = on;
+    }
+
+    function _update(address from, address to, uint256 value) internal override {
+        require(!refuseTo[to], "cannot receive");
+        super._update(from, to, value);
+    }
+}
+
+/// A payee contract that reverts on any call it does not expect, so it can never
+/// call withdraw() itself unless told to through `run`.
+contract PayeeWallet {
+    function run(address target, bytes calldata data) external returns (bytes memory) {
+        (bool ok, bytes memory ret) = target.call(data);
+        require(ok, "call failed");
+        return ret;
+    }
+}

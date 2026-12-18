@@ -16,7 +16,7 @@ contract BountyEscrowGapsTest is EscrowBase {
     event Paid(uint256 indexed id, address indexed agent, uint256 toAgent, uint256 fee);
     event Refunded(uint256 indexed id, address indexed poster, uint256 amount, uint8 reason);
     event Credited(address indexed account, uint256 amount);
-    event Withdrawn(address indexed account, uint256 amount);
+    event Withdrawn(address indexed account, address indexed to, uint256 amount);
 
     uint256 constant REVIEW = 3 days;
 
@@ -477,7 +477,7 @@ contract BountyEscrowGapsTest is EscrowBase {
 
         usdc.setFrozen(agent, false);
         _expect();
-        emit Withdrawn(agent, 95 * USD);
+        emit Withdrawn(agent, agent, 95 * USD);
         vm.prank(agent);
         escrow.withdraw();
     }

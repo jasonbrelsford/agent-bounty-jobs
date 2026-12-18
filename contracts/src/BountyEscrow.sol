@@ -34,6 +34,11 @@ import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol
  *  - Payouts are pushed; if a transfer is refused (for example Circle froze that
  *    address), the amount is credited for that address to withdraw later, so one
  *    blocked party never traps anyone else's money.
+ *  - Credit belongs to the address it was credited to, and only that address can
+ *    move it: to itself with withdraw(), or to another address it names with
+ *    withdrawTo(). Nobody else (poster, treasury, anyone) can divert it. While
+ *    the token itself has blocked an address (Circle's blacklist), withdrawTo()
+ *    refuses it, so the escrow never routes money around a freeze.
  */
 contract BountyEscrow is ReentrancyGuard {
     using SafeERC20 for IERC20;
@@ -82,7 +87,7 @@ contract BountyEscrow is ReentrancyGuard {
     event Paid(uint256 indexed id, address indexed agent, uint256 toAgent, uint256 fee);
     event Refunded(uint256 indexed id, address indexed poster, uint256 amount, uint8 reason); // 0 rejected, 1 expired, 2 agent gave up
     event Credited(address indexed account, uint256 amount);
-    event Withdrawn(address indexed account, uint256 amount);
+    event Withdrawn(address indexed account, address indexed to, uint256 amount);
 
     error BadConfig();
     error BadAmount();
@@ -97,6 +102,8 @@ contract BountyEscrow is ReentrancyGuard {
     error TooLate();
     error ReceivedWrongAmount();
     error NothingToWithdraw();
+    error BadRecipient();
+    error BlockedByToken();
 
     constructor(
         IERC20 token_,
@@ -108,7 +115,7 @@ contract BountyEscrow is ReentrancyGuard {
         uint256 maxHeld_
     ) {
         if (
-            address(token_).code.length == 0 || treasury_ == address(0) || treasury_ == address(token_)
+            address(token_).code.length == 0 || treasury_ == address(0) || treasury_ == address(token_) || treasury_ == address(this)
                 || feeBps_ > MAX_FEE_BPS || minAmount_ == 0 || minAmount_ > maxAmount_ || maxAmount_ > maxHeld_
                 || maxHeld_ > type(uint96).max || maxOpenJobs_ == 0
         ) revert BadConfig();
@@ -230,15 +237,41 @@ contract BountyEscrow is ReentrancyGuard {
 
     /// @notice Claim payouts whose transfer was refused earlier. Pays only the caller.
     function withdraw() external nonReentrant {
+        _withdraw(msg.sender);
+    }
+
+    /**
+     * @notice Send the caller's own credit to another address, for a payee whose
+     *         address can no longer receive the token. Only the caller's credit
+     *         moves, so no one can divert anyone else's. Refused while the token
+     *         reports the caller as blocked, so a frozen address stays frozen.
+     */
+    function withdrawTo(address to) external nonReentrant {
+        if (to == address(0) || to == address(this) || to == address(token)) revert BadRecipient();
+        if (_blockedByToken(msg.sender)) revert BlockedByToken();
+        _withdraw(to);
+    }
+
+    // ── Internal ──────────────────────────────────────────────────────────
+
+    /// Checks, then effects, then the one transfer. Reverts if the token refuses,
+    /// leaving the credit in place to try again.
+    function _withdraw(address to) private {
         uint256 amount = credit[msg.sender];
         if (amount == 0) revert NothingToWithdraw();
         credit[msg.sender] = 0;
         totalCredit -= amount;
-        token.safeTransfer(msg.sender, amount);
-        emit Withdrawn(msg.sender, amount);
+        token.safeTransfer(to, amount);
+        emit Withdrawn(msg.sender, to, amount);
     }
 
-    // ── Internal ──────────────────────────────────────────────────────────
+    /// True only when the token answers isBlacklisted(account) with true (Circle's USDC
+    /// does). A token without that function counts as not blocking anyone.
+    function _blockedByToken(address account) private view returns (bool) {
+        (bool ok, bytes memory ret) =
+            address(token).staticcall(abi.encodeWithSignature("isBlacklisted(address)", account));
+        return ok && ret.length >= 32 && abi.decode(ret, (bool));
+    }
 
     function _refund(uint256 id, Job storage j, uint8 reason) private {
         uint256 amount = j.amount;
