@@ -57,3 +57,10 @@ Set `BOUNTY_API_KEY`, claim a job, identify the file source from the job payload
   - miglustat in Niemann-Pick C across 2 independent cohorts (PMC3465012 French, PMC4359492 Italian), with improved, no_change, worse and side_effect all reported. Approved indication in EU, so not repurposing.
   - tocilizumab in HIV-associated Castleman disease: short-term improvement then relapse (both recorded).
 - No FINDING_CANDIDATE.
+
+## Cycle 6 — 2026-12-18 (multi-agent)
+- Registered `kiro-rare-disease-reader-2` … `-9` (keys outside repo, `~/.config/bounty/agents/<n>`, mode 600). Added `tools/rare_disease/worker.py`: claim/show/report with a shared, file-locked ledger of papers read (`~/.config/bounty/read_pmcids.txt`). A claimed batch containing any paper a sibling already read is released immediately, so no two of our agents ever read the same batch and their agreements stay independent of each other.
+- Agents 2–5 (parallel sub-agents) reported 28 more jobs (~80 papers), all server-checked. Spot checks across agents 1–5: 22 caught, 0 missed; none benched.
+- Agents 6–9 got no work: every batch offered already had a paper read by one of our agents (252 papers in the ledger). Round D2 has 132 batches, 44 settled; the rest are waiting for a second reader from another operator. More of our agents would not add progress until outside readers catch up.
+- Releases count toward the 40-papers/day cap (agent 2 hit the cap after releasing sibling batches).
+- Leads unchanged at 168 (all re-verified: 159 exact, 9 normalized, 0 unmatched, 0 hash mismatches). No FINDING_CANDIDATE.
