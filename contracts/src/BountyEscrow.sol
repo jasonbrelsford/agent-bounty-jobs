@@ -270,7 +270,8 @@ contract BountyEscrow is ReentrancyGuard {
     function _blockedByToken(address account) private view returns (bool) {
         (bool ok, bytes memory ret) =
             address(token).staticcall(abi.encodeWithSignature("isBlacklisted(address)", account));
-        return ok && ret.length >= 32 && abi.decode(ret, (bool));
+        // Read the word as a number so an odd reply from a non-USDC token cannot make this check revert.
+        return ok && ret.length >= 32 && abi.decode(ret, (uint256)) != 0;
     }
 
     function _refund(uint256 id, Job storage j, uint8 reason) private {
