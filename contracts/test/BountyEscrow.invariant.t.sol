@@ -91,6 +91,23 @@ contract Handler is Test {
         try escrow.withdraw() {} catch {}
     }
 
+    /// The payee sends its own credit to another actor. Never to the treasury, so the
+    /// fee invariant keeps counting only fees there.
+    function withdrawTo(uint256 who, uint256 toSeed) external {
+        vm.prank(_actor(who));
+        try escrow.withdrawTo(_actor(toSeed)) {} catch {}
+    }
+
+    /// The treasury claims its own credited fees.
+    function treasuryWithdraw() external {
+        vm.prank(treasury);
+        try escrow.withdraw() {} catch {}
+    }
+
+    function freezeTreasury(bool on) external {
+        usdc.setFrozen(treasury, on);
+    }
+
     function freeze(uint256 who, bool on) external {
         usdc.setFrozen(_actor(who), on);
     }
@@ -138,6 +155,13 @@ contract BountyEscrowInvariantTest is StdInvariant, Test {
         }
         assertEq(escrow.held(), sum);
         assertEq(escrow.openJobs(), open);
+    }
+
+    /// Every unit of credit belongs to someone: per-address credit sums to totalCredit.
+    function invariant_CreditAddsUp() public view {
+        uint256 sum = escrow.credit(treasury);
+        for (uint256 i; i < 4; ++i) sum += escrow.credit(handler.actors(i));
+        assertEq(sum, escrow.totalCredit());
     }
 
     /// The launch limits are never exceeded.
