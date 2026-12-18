@@ -15,13 +15,14 @@ import { isAddress, isTxHash } from "./chain.js";
 import { inboxStmt } from "./notify.js";
 
 /** Deployed BountyEscrow on Base Sepolia (contracts/deployments/base-sepolia.json). */
-export const DEFAULT_ESCROW_BASE_SEPOLIA = "0xB552A72ffA00BD23e9b2bB7b9579f6a35d4d560C";
+export const DEFAULT_ESCROW_BASE_SEPOLIA = "0xa38a6eB2dFde6E7F394bB5122546913222449c9c";
 /** Circle's USDC on Base Sepolia, fixed as immutable `token` in the deployed contract. */
 export const USDC_BASE_SEPOLIA = "0x036CbD53842c5426634e7929541eC2318f3dCF7e";
 export const BASE_SEPOLIA_CHAIN_ID = 84532;
 export const BASE_SEPOLIA_CHAIN_HEX = "0x14a34";
 export const DEFAULT_BASE_SEPOLIA_RPC_URL = "https://base-sepolia-rpc.publicnode.com";
-export const ESCROW_DEPLOY_BLOCK_BASE_SEPOLIA = 57_601_750;
+/** Where the event scan starts: a little before the Dec 18 2026 deploy (safe, since nothing happens on the contract before it exists). */
+export const ESCROW_DEPLOY_BLOCK_BASE_SEPOLIA = 59_100_000;
 
 /** Circle's native USDC on Base mainnet. Fixed: real money only ever uses this token. */
 export const USDC_BASE = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
