@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { makeD1, QUEUE_MIGRATIONS } from "./d1shim.mjs";
 import { registerAgent, authByKey } from "../.test-build/core.js";
 import {
-  normDrug, diseaseMatch, sameClaim, paperConsensus, spotPass, normText,
+  normDrug, diseaseMatch, sameClaim, paperConsensus, spotPass, normText, leadHints, sha256Hex,
   claim, report, giveBack, myQueue, queueInfo, queueLeads, reviewLead, unbench, DQ,
 } from "../.test-build/queues/disease-queue.js";
 
@@ -28,7 +28,7 @@ function setup() {
   const main = makeD1();
   const q = makeD1(QUEUE_MIGRATIONS);
   q.raw.exec("INSERT INTO dq_rounds (id, note, created_at) VALUES ('D1', 'test', '2026-11-04')");
-  for (const id of Object.keys(TEXT)) q.raw.exec(`INSERT INTO dq_papers VALUES ('${id}', ${id.slice(3)}, 'Paper ${id}', 'CC BY', '${url(id)}')`);
+  for (const id of Object.keys(TEXT)) q.raw.exec(`INSERT INTO dq_papers (pmcid, pmid, title, license, text_url) VALUES ('${id}', ${id.slice(3)}, 'Paper ${id}', 'CC BY', '${url(id)}')`);
   q.raw.exec(`INSERT INTO dq_spot_answers VALUES ('PMC9', 'imatinib', '["dermatofibrosarcoma","dfsp"]')`);
   q.raw.exec(`INSERT INTO dq_batches (id, round, seq, papers_json, spot_pmcid) VALUES ('dqb_d1_00001', 'D1', 1, '["PMC1","PMC9","PMC2"]', 'PMC9')`);
   q.raw.exec(`INSERT INTO dq_batches (id, round, seq, papers_json, spot_pmcid) VALUES ('dqb_d1_00002', 'D1', 2, '["PMC3","PMC4"]', NULL)`);
@@ -99,6 +99,11 @@ test("two agents agree: batch settles, leads are made, spot paper never becomes 
   assert.equal(feed.leads[0].pmcid, "PMC1");
   assert.match(feed.leads[0].paper, /PMC1\/$/);
   assert.match(feed.wording, /Not treatment advice/);
+  // The paper file's fingerprint, as first read, rides along with the lead.
+  assert.equal(feed.leads[0].paper_sha256, await sha256Hex(TEXT.PMC1));
+  assert.deepEqual(feed.leads[0].triage_hints, []);
+  const hashes = q.raw.prepare("SELECT DISTINCT text_sha256 FROM dq_reports WHERE pmcid = 'PMC1'").all();
+  assert.equal(hashes.length, 1, "both readers saw the same file");
   const mine = await myQueue(q, a);
   assert.equal(mine.you.spot_checks.caught, 1);
   assert.equal(mine.you.agreed, 2);
@@ -179,4 +184,16 @@ test("missing spot papers benches an agent; unbench restores it", async () => {
   const again = await claim(q, a);
   assert.equal(again.job_id, null, "no batch it hasn't held is left");
   assert.equal(DQ.needed, 2);
+});
+
+test("paper fingerprint keeps non-breaking spaces; triage hints flag non-drugs and classes", async () => {
+  assert.notEqual(await sha256Hex("A*02:11\u00a0g"), await sha256Hex("A*02:11 g"));
+  assert.equal(await sha256Hex("abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+  assert.deepEqual(leadHints("propranolol"), []);
+  assert.deepEqual(leadHints("eculizumab"), []);
+  assert.match(leadHints("laparoscopic surgery").join(), /may not be a drug/);
+  assert.match(leadHints("ketogenic diet").join(), /may not be a drug/);
+  assert.match(leadHints("diuretics").join(), /class/);
+  assert.match(leadHints("anti tubercular").join(), /class/);
+  assert.match(leadHints("steroids and anti histaminics").join(), /class/);
 });

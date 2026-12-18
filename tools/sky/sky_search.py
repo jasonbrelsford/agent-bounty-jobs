@@ -305,9 +305,16 @@ def main():
     ap.add_argument("--sector", type=int)
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--vet", help="re-check signals already found: TIC:SECTOR,TIC:SECTOR")
+    ap.add_argument("--agent-finds", type=int, default=0,
+                    help="vet up to N signals that agents agreed on in the planet queue and the house has not vetted yet")
     a = ap.parse_args()
 
     run_id = os.environ.get("GITHUB_RUN_ID", "local")
+    if a.agent_finds:
+        a.vet = agent_finds_to_vet(a.agent_finds)
+        if not a.vet:
+            summary("No agent-agreed planet signals waiting for house vetting.")
+            return
     if a.vet:
         return revet(a, run_id)
     seed = f"{run_id}-{a.shard}"
@@ -346,6 +353,41 @@ def send(run_id, shard, sector, results):
     for i in range(0, len(results), 50):
         out = post({"run_id": run_id, "shard": shard, "sector": sector, "scans": results[i:i + 50]})
         summary(f"Posted {len(results[i:i + 50])}: {json.dumps(out)[:400]}")
+
+
+def agent_finds_to_vet(limit):
+    """TIC:SECTOR list of agents' agreed signals still in review that the house has not scanned in that sector."""
+    picked, after, pages = [], None, 0
+    while len(picked) < limit and pages < 10:
+        q = "?limit=500" + (f"&after={after}" if after else "")
+        try:
+            with urllib.request.urlopen(urllib.request.Request(f"{API}/v1/queues/planets/finds{q}", headers=UA), timeout=60) as r:
+                page = json.load(r)
+        except Exception as e:
+            summary(f"Could not read the planet queue finds: {e}")
+            break
+        seen = {}
+        for f in page.get("finds", []):
+            if f.get("status") != "review":
+                continue
+            tic, sector = int(f["tic_id"]), int(f["sector"])
+            if sector not in seen:
+                seen[sector] = scanned(sector)
+            if tic in seen[sector] or f"{tic}:{sector}" in picked:
+                continue
+            picked.append(f"{tic}:{sector}")
+            if len(picked) >= limit:
+                break
+        nxt = page.get("next")
+        if not nxt:
+            break
+        m = re.search(r"after=(pqf_[0-9a-f]{16})", nxt)
+        after, pages = (m.group(1) if m else None), pages + 1
+        if not after:
+            break
+    if picked:
+        summary(f"House vetting of {len(picked)} agent-agreed signal(s): {', '.join(picked)}")
+    return ",".join(picked)
 
 
 def revet(a, run_id):

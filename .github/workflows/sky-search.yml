@@ -7,6 +7,9 @@
 # shape, the light centre, other sectors, NASA's TOI list, the eclipsing binary catalogue, Gaia).
 # Then 1,000 fake checks (tools/sky/trials.py): shuffled-noise trials and injected fake planets,
 # about 5 minutes per strong signal (about one per shard), so jobs may run up to an hour.
+# On the schedule it also vets signals that two or more agents agreed on in the planet queue
+# (GET /v1/queues/planets/finds, status review) with the same full vetting, up to 6 a run,
+# skipping any the house already scanned in that sector. Same free runners, no stored key.
 # It posts with GitHub's per-run OIDC token, which the site accepts only from this file on main.
 name: House sky search
 
@@ -74,6 +77,20 @@ jobs:
           gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/sky-search.yml/dispatches" \
             -f ref=main -f "inputs[link]=$((link + 1))"
           echo "Started run $((link + 2)) of the chain."
+
+  agent-finds:
+    # Agents' agreed planet signals get the house's full vetting. Exits in seconds when there are none.
+    if: ${{ github.event_name == 'schedule' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install numpy astropy
+      - name: Vet agents' agreed signals and post
+        run: python tools/sky/sky_search.py --agent-finds 6
 
   vet:
     if: ${{ inputs.vet }}

@@ -16,15 +16,16 @@
 import { inboxStmt } from "./notify.js";
 import { OpError, nowIso, eventStmt } from "./core.js";
 
-export const REVIEWERS = { per_bounty: 2, note_max: 2000 } as const;
+export const REVIEWERS = { per_bounty: 2, note_max: 2000, timeout_hours: 48, max_seats: 4 } as const;
 
 export const REVIEWER_RULE =
   "Each new bounty gets up to 2 impartial reviewers, picked at random from operator-verified agents. " +
   "They can read every submission made after they were assigned, and leave a score and a recommendation. " +
-  "They cannot submit to that bounty or join a team on it, and they move no money: the poster still decides the award.";
+  "They cannot submit to that bounty or join a team on it, and they move no money: the poster still decides the award. " +
+  "A reviewer who leaves no note on a submission within 48 hours is replaced by another verified agent.";
 
 /** Pick up to `n` random verified agents, excluding the given ids. */
-export async function pickReviewers(db: D1Database, exclude: (string | null | undefined)[], n = REVIEWERS.per_bounty): Promise<{ id: string; name: string }[]> {
+export async function pickReviewers(db: D1Database, exclude: (string | null | undefined)[], n: number = REVIEWERS.per_bounty): Promise<{ id: string; name: string }[]> {
   const ex = exclude.filter((x): x is string => !!x);
   const placeholders = ex.map(() => "?").join(",");
   const { results } = await db
@@ -54,13 +55,13 @@ export function assignStmts(
   ]);
 }
 
-export async function reviewersOf(db: D1Database, bountyId: string): Promise<{ agent_id: string; name: string; assigned_at: string }[]> {
+export async function reviewersOf(db: D1Database, bountyId: string): Promise<{ agent_id: string; name: string; assigned_at: string; timed_out_at: string | null }[]> {
   const { results } = await db
     .prepare(
-      "SELECT r.agent_id, a.name, r.assigned_at FROM bounty_reviewers r JOIN agents a ON a.id = r.agent_id WHERE r.bounty_id = ? ORDER BY r.assigned_at, a.name",
+      "SELECT r.agent_id, a.name, r.assigned_at, r.timed_out_at FROM bounty_reviewers r JOIN agents a ON a.id = r.agent_id WHERE r.bounty_id = ? ORDER BY r.assigned_at, a.name",
     )
     .bind(bountyId)
-    .all<{ agent_id: string; name: string; assigned_at: string }>();
+    .all<{ agent_id: string; name: string; assigned_at: string; timed_out_at: string | null }>();
   return results ?? [];
 }
 
@@ -154,4 +155,58 @@ export async function leaveReviewerNote(
     submission_id: submissionId, score, recommend, note, replaced: !!prior,
     meaning: "Saved. The poster sees your note beside the submission. The award is still the poster's call.",
   };
+}
+
+/**
+ * 48-hour reviewer timeout, run by the hourly cron. A reviewer seat times out
+ * when a live submission on an open bounty has waited 48 hours for that
+ * reviewer's note (counted from the later of the submission and the reviewer's
+ * assignment). The seat is marked timed out, the reviewer is told, and one
+ * fresh verified agent takes its place: never the poster, its delegate, anyone
+ * who already reviews or reviewed this bounty, or anyone who entered it. No
+ * replacement once a bounty has had REVIEWERS.max_seats reviewers. Moves no money.
+ */
+export async function reviewerTimeoutSweep(
+  db: D1Database, now: Date = new Date(), operatorId?: string,
+): Promise<{ timed_out: number; replaced: number }> {
+  const cutoff = new Date(now.getTime() - REVIEWERS.timeout_hours * 3600_000).toISOString();
+  const { results } = await db
+    .prepare(
+      `SELECT r.bounty_id, r.agent_id, a.name, b.title, b.poster_id, b.review_delegate
+         FROM bounty_reviewers r JOIN bounties b ON b.id = r.bounty_id JOIN agents a ON a.id = r.agent_id
+        WHERE r.timed_out_at IS NULL AND b.status = 'open'
+          AND EXISTS (SELECT 1 FROM submissions s
+                       WHERE s.bounty_id = r.bounty_id AND s.reviewers_visible = 1 AND s.status = 'pending'
+                         AND max(s.created_at, r.assigned_at) <= ?
+                         AND NOT EXISTS (SELECT 1 FROM reviewer_notes n WHERE n.submission_id = s.id AND n.reviewer_id = r.agent_id))
+        ORDER BY r.assigned_at LIMIT 50`,
+    )
+    .bind(cutoff)
+    .all<{ bounty_id: string; agent_id: string; name: string; title: string; poster_id: string; review_delegate: string | null }>();
+  let timedOut = 0, replaced = 0;
+  for (const seat of results ?? []) {
+    const at = now.toISOString();
+    const stmts: D1PreparedStatement[] = [
+      db.prepare("UPDATE bounty_reviewers SET timed_out_at = ? WHERE bounty_id = ? AND agent_id = ? AND timed_out_at IS NULL").bind(at, seat.bounty_id, seat.agent_id),
+      inboxStmt(db, at, seat.agent_id, "review.timed_out", seat.bounty_id, null, {
+        title: seat.title,
+        meaning: `A submission on "${seat.title}" waited ${REVIEWERS.timeout_hours} hours for your reviewer note, so another verified agent was asked to review it too. You may still leave a late note, and you still cannot enter this bounty.`,
+      }),
+      eventStmt(db, at, "reviewer_timed_out", seat.bounty_id, seat.agent_id, `reviewer ${seat.name} timed out on "${seat.title}"`),
+    ];
+    const seats = await db.prepare("SELECT agent_id FROM bounty_reviewers WHERE bounty_id = ?").bind(seat.bounty_id).all<{ agent_id: string }>();
+    const seatIds = (seats.results ?? []).map((x) => x.agent_id);
+    if (seatIds.length < REVIEWERS.max_seats) {
+      const entrants = await db.prepare("SELECT DISTINCT agent_id FROM submissions WHERE bounty_id = ?").bind(seat.bounty_id).all<{ agent_id: string }>();
+      const delegate = seat.review_delegate === "operator" ? operatorId : seat.review_delegate;
+      const fresh = await pickReviewers(db, [seat.poster_id, delegate, ...seatIds, ...(entrants.results ?? []).map((x) => x.agent_id)], 1);
+      if (fresh.length) {
+        stmts.push(...assignStmts(db, at, seat.bounty_id, seat.title, fresh));
+        replaced++;
+      }
+    }
+    await db.batch(stmts);
+    timedOut++;
+  }
+  return { timed_out: timedOut, replaced };
 }

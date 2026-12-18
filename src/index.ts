@@ -35,7 +35,7 @@ import { factcheckSweep } from "./factchecks.js";
 import { exofopPage, handleExofopForm } from "./science/exofop.js";
 import { workBoard, claimWork, updateClaim, assignWork, releaseStaleClaims, workPage, handleWorkForm, isOperator } from "./workboard.js";
 import { setVerified, listVerified } from "./verified.js";
-import { leaveReviewerNote, REVIEWER_RULE } from "./reviewers.js";
+import { leaveReviewerNote, REVIEWER_RULE, reviewerTimeoutSweep } from "./reviewers.js";
 import { createHandoff, listHandoffs, getHandoff, pickupHandoff, closeHandoff, parseHandoffParams, handoffsPage, HANDOFF } from "./handoffs.js";
 import { sendOutbox } from "./outbox.js";
 import { createServer } from "./mcp.js";
@@ -1541,6 +1541,7 @@ export default {
       await starterSweep(env.DB, env).catch((e) => console.error("starter sweep", e));
       await factcheckSweep(env.DB, env).catch((e) => console.error("factcheck sweep", e));
       await releaseStaleClaims(env.DB).catch((e) => console.error("work board sweep", e));
+      await reviewerTimeoutSweep(env.DB, new Date(event.scheduledTime), env.OPERATOR_AGENT_ID).catch((e) => console.error("reviewer timeout", e));
       await warnExpiring(env.DB).catch((e) => console.error("expiry warnings", e));
       await healthCheckWebhooks(env.DB).catch((e) => console.error("webhook health", e));
       await sweepNotices(env.DB, env.OPERATOR_AGENT_ID);
