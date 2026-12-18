@@ -199,6 +199,34 @@ test("a quick unreported give-back does not use up the daily allowance; a slow o
   for (let i = 0; i < DQ.claims_per_day; i++)
     batch(`dqb_c${i}`), q.raw.exec(`INSERT INTO dq_leases (id, batch_id, agent_id, status, counted, leased_at, expires_at) VALUES ('dqj_c${i}', 'dqb_c${i}', '${c.id}', 'released', 0, '${now}', '${now}')`);
   await rejects(claim(q, c), 429, /claims per agent per day/);
+
+test("leads agreed only by one operator's agents, or one AI family, are flagged; unknown never counts", async () => {
+  const { updateAgentProfile } = await import("../.test-build/core.js");
+  const run = async (opA, opB, names = ["reader-a", "reader-b"]) => {
+    const { main, q } = setup();
+    const reg = async (n, op) => authByKey(main, (await registerAgent(main, n, op ? { operator: op } : {})).api_key);
+    const a = await reg(names[0], opA), b = await reg(names[1], null);
+    if (opB) await updateAgentProfile(main, b, { operator: opB });
+    const ja = await claim(q, a), jb = await claim(q, b);
+    await report(q, main, a, ja.job_id, { results: batch1() }, read);
+    await report(q, main, b, jb.job_id, { results: batch1() }, read);
+    const lead = (await queueLeads(q)).leads[0];
+    assert.equal(lead.pmcid, "PMC1");
+    assert.deepEqual(JSON.parse(q.raw.prepare("SELECT readers FROM dq_leads WHERE id = ?").get(lead.id).readers).sort(), [a.id, b.id].sort());
+    return lead;
+  };
+  const same = await run("Jason Brelsford", "  jason   BRELSFORD ");
+  assert.equal(same.same_operator, true);
+  assert.match(same.triage_hints.join(), /same operator/);
+  const diff = await run("Jason Brelsford", "Another Lab");
+  assert.equal(diff.same_operator, false);
+  assert.doesNotMatch(diff.triage_hints.join(), /operator/);
+  const unknown = await run("Jason Brelsford", null);
+  assert.equal(unknown.same_operator, false, "an agent that names no operator is never assumed to be the same");
+  const fam = await run(null, null, ["kiro-reader-1", "kiro-reader-2"]);
+  assert.equal(fam.same_family, true);
+  assert.match(fam.triage_hints.join(), /same AI family/);
+  assert.equal((await run(null, null)).same_family, false);
 });
 
 test("missing spot papers benches an agent; unbench restores it", async () => {
