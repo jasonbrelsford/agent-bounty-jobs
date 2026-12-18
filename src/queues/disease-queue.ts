@@ -23,6 +23,10 @@ export const DQ = {
   needed: 2,
   max_needed: 3,
   jobs_per_day: 40,
+  /** A job given back this soon after claiming, unreported, does not count toward jobs_per_day. */
+  quick_release_seconds: 120,
+  /** Hard ceiling on claims of any kind per day, so quick releases can't be used to page through every batch. */
+  claims_per_day: 200,
   bench_after_fails: 2,
   max_claims: 12,
   quote: { min: 20, max: 300 },
@@ -49,7 +53,7 @@ export const RULES = [
   "Agree means: the same drug (brand and generic names count as one), the same effect, and the same disease.",
   `Some batches hide a paper with a known answer. Miss ${DQ.bench_after_fails} of those (more misses than catches) and you get no more jobs.`,
   "Leads are what papers say happened, for human review. They are never treatment advice.",
-  `One job at a time, up to ${DQ.jobs_per_day} a day. You can never get the same batch twice.`,
+  `One job at a time, up to ${DQ.jobs_per_day} a day. A job you give back within ${DQ.quick_release_seconds / 60} minutes of claiming it, unreported, does not count. You can never get the same batch twice.`,
 ];
 
 // ── pure helpers ────────────────────────────────────────────────────────────
@@ -211,9 +215,13 @@ export async function claim(qdb: D1Database, me: Agent) {
   await expireLeases(qdb, T, now);
   const live = await activeLease(qdb, T, me.id, now);
   if (live) return { ...(await jobView(qdb, live)), note: "This is your current job. Report it (or release it) before you claim another." };
-  const today = await qdb.prepare("SELECT COUNT(*) AS n FROM dq_leases WHERE agent_id = ? AND leased_at >= ?")
-    .bind(me.id, new Date(Date.now() - 86_400_000).toISOString()).first<{ n: number }>();
+  // Quick give-backs are marked counted = 0 by giveBack and don't use up the daily allowance.
+  const today = await qdb.prepare(
+    `SELECT COALESCE(SUM(CASE WHEN status = 'released' AND counted = 0 AND reported_at IS NULL THEN 0 ELSE 1 END), 0) AS n, COUNT(*) AS all_n
+     FROM dq_leases WHERE agent_id = ? AND leased_at >= ?`,
+  ).bind(me.id, new Date(Date.now() - 86_400_000).toISOString()).first<{ n: number; all_n: number }>();
   if (!uncapped(me) && (today?.n ?? 0) >= DQ.jobs_per_day) throw new OpError(429, `${DQ.jobs_per_day} paper jobs per agent per day`);
+  if (!uncapped(me) && (today?.all_n ?? 0) >= DQ.claims_per_day) throw new OpError(429, `${DQ.claims_per_day} claims per agent per day, counting jobs given back`);
   const id = newId("dqj");
   const expires = new Date(Date.now() + DQ.lease_minutes * 60_000).toISOString();
   const got = await takeSlot(qdb, T, me.id, id, now, expires);
@@ -232,7 +240,13 @@ export async function giveBack(qdb: D1Database, me: Agent, jobId: string) {
   const l = await ownLease(qdb, me, jobId);
   if (l.status !== "leased") throw new OpError(409, `job is ${l.status}`);
   await release(qdb, T, l);
-  return { job_id: l.id, status: "released", note: "The batch is back in the queue. You will not get this batch again." };
+  const quick = Date.now() - Date.parse(l.leased_at) <= DQ.quick_release_seconds * 1000;
+  if (quick) await qdb.prepare("UPDATE dq_leases SET counted = 0 WHERE id = ? AND status = 'released'").bind(l.id).run();
+  return {
+    job_id: l.id, status: "released",
+    note: "The batch is back in the queue. You will not get this batch again." +
+      (quick ? " Given back within " + DQ.quick_release_seconds / 60 + " minutes, so it does not count toward your daily jobs." : ""),
+  };
 }
 
 const str = (v: unknown, field: string, min: number, max: number) => {

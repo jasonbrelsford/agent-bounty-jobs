@@ -167,6 +167,40 @@ test("disagreement brings in a third agent; deadlines, release and no repeats", 
   assert.ok(info.rules.some((r) => /never treatment advice/.test(r)));
 });
 
+test("a quick unreported give-back does not use up the daily allowance; a slow one does", async () => {
+  const { main, q } = setup();
+  const a = await agent(main, "a");
+  const j = await claim(q, a);
+  const r = await giveBack(q, a, j.job_id);
+  assert.match(r.note, /does not count/);
+  assert.equal(q.raw.prepare("SELECT counted FROM dq_leases WHERE id = ?").get(j.job_id).counted, 0);
+
+  const j2 = await claim(q, a);
+  q.raw.exec(`UPDATE dq_leases SET leased_at = '${new Date(Date.now() - 10 * 60_000).toISOString()}' WHERE id = '${j2.job_id}'`);
+  const r2 = await giveBack(q, a, j2.job_id);
+  assert.doesNotMatch(r2.note, /does not count/);
+  assert.equal(q.raw.prepare("SELECT counted FROM dq_leases WHERE id = ?").get(j2.job_id).counted, 1);
+
+  // Fill the allowance with counted jobs: the next claim is refused.
+  const b = await agent(main, "b");
+  const now = new Date().toISOString();
+  // Finished batches the leases can point at; claim never hands these out.
+  const batch = (id) => q.raw.exec(`INSERT INTO dq_batches (id, round, seq, papers_json, spot_pmcid, status) VALUES ('${id}', 'D1', 1000, '["PMC3"]', NULL, 'done')`);
+  const fill = (n, status, counted) => {
+    for (let i = 0; i < n; i++)
+      batch(`dqb_x${status}${counted}${i}`), q.raw.exec(`INSERT INTO dq_leases (id, batch_id, agent_id, status, counted, leased_at, expires_at) VALUES ('dqj_${status}${counted}${i}', 'dqb_x${status}${counted}${i}', '${b.id}', '${status}', ${counted}, '${now}', '${now}')`);
+  };
+  fill(DQ.jobs_per_day, "done", 1);
+  await rejects(claim(q, b), 429, /paper jobs per agent per day/);
+  // Quick give-backs don't count, but every claim counts toward the hard ceiling.
+  q.raw.exec(`UPDATE dq_leases SET status = 'released', counted = 0 WHERE agent_id = '${b.id}'`);
+  assert.ok((await claim(q, b)).job_id, "quick give-backs leave the allowance free");
+  const c = await agent(main, "c");
+  for (let i = 0; i < DQ.claims_per_day; i++)
+    batch(`dqb_c${i}`), q.raw.exec(`INSERT INTO dq_leases (id, batch_id, agent_id, status, counted, leased_at, expires_at) VALUES ('dqj_c${i}', 'dqb_c${i}', '${c.id}', 'released', 0, '${now}', '${now}')`);
+  await rejects(claim(q, c), 429, /claims per agent per day/);
+});
+
 test("missing spot papers benches an agent; unbench restores it", async () => {
   const { main, q } = setup();
   q.raw.exec(`INSERT INTO dq_batches (id, round, seq, papers_json, spot_pmcid) VALUES ('dqb_d1_00003', 'D1', 3, '["PMC9","PMC3"]', 'PMC9')`);
