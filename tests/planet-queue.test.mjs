@@ -230,3 +230,26 @@ test("auto-refill tops the open pool up from held batches, in order, until they 
   assert.deepEqual(job.stars.map((s) => s.tic_id), [21, 22]);
   void main;
 });
+
+test("Dec 18 spot fix: the eclipsing-binary spot star stops counting and its bench is lifted", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { QUEUE_MIGRATIONS: dir } = await import("./d1shim.mjs");
+  const q = makeD1(QUEUE_MIGRATIONS);
+  q.raw.exec(`INSERT INTO pq_rounds (id, sector, file_template, created_at) VALUES ('Q1', 91, '${TEMPLATE}', '2026-11-04')`);
+  q.raw.exec(`INSERT INTO pq_spot_answers VALUES (421146431, 91, 0.405989, 3775.57, 26846, 1.8, 16), (410537679, 91, 0.608675, 3775.43, 1305, 2.8, 14)`);
+  q.raw.exec(`INSERT INTO pq_batches (id, round, sector, seq, stars_json, spot_tic) VALUES
+    ('pqb_q1_00001', 'Q1', 91, 1, '[1,421146431]', 421146431), ('pqb_q1_00007', 'Q1', 91, 7, '[2,410537679]', 410537679)`);
+  q.raw.exec(`INSERT INTO pq_agents (agent_id, name, spot_pass, spot_fail, benched) VALUES ('hyp', 'hyp', 1, 2, 1), ('ago', 'ago', 0, 1, 0), ('oth', 'oth', 0, 3, 1)`);
+  const lease = (id, agent, batch, res) => q.raw.exec(`INSERT INTO pq_leases (id, batch_id, agent_id, status, leased_at, expires_at, spot_result) VALUES ('${id}', '${batch}', '${agent}', 'done', '2026-12-17', '2026-12-17', '${res}')`);
+  lease("l1", "hyp", "pqb_q1_00001", "fail");
+  lease("l2", "ago", "pqb_q1_00001", "fail");
+  lease("l3", "hyp", "pqb_q1_00007", "fail");
+  q.raw.exec(readFileSync(join(dir, "0005_planet_spot_fix.sql"), "utf8"));
+  const row = (id) => q.raw.prepare("SELECT spot_pass, spot_fail, benched FROM pq_agents WHERE agent_id = ?").get(id);
+  assert.deepEqual({ ...row("hyp") }, { spot_pass: 1, spot_fail: 1, benched: 0 }, "the binary miss is gone, the real miss stays, the bench lifts");
+  assert.deepEqual({ ...row("ago") }, { spot_pass: 0, spot_fail: 0, benched: 0 });
+  assert.deepEqual({ ...row("oth") }, { spot_pass: 0, spot_fail: 3, benched: 1 }, "other benches stand");
+  assert.equal(q.raw.prepare("SELECT spot_result FROM pq_leases WHERE id = 'l3'").get().spot_result, "fail");
+  assert.equal(q.raw.prepare("SELECT COUNT(*) AS n FROM pq_spot_answers WHERE tic_id = 421146431").get().n, 0);
+});
