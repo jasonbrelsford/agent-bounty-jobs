@@ -149,7 +149,7 @@ export async function sha256Hex(raw: string): Promise<string> {
  * Triage hints for a human reviewer, never a verdict: a "drug" that reads like a
  * procedure, device or diet, or like a class of drugs rather than one named drug.
  */
-const NON_DRUG = /\b(surgery|surgical|resection|excision|transplant\w*|radiotherapy|radiation|irradiation|diet\w*|physiotherapy|physical therapy|rehabilitation|dialysis|plasmapheresis|plasma exchange|stent\w*|ablation|drainage|ventilation|oxygen therapy|psychotherapy|counsel\w*|exercise|splint\w*|catheter\w*|laser|implant\w*|device|embolization|biopsy|lavage|phototherapy)\b/i;
+export const NON_DRUG = /\b(surgery|surgical|laparoscop\w*|\w+ectomy|\w+plasty|resection|excision|transplant\w*|radiotherapy|radiation|irradiation|diet\w*|physiotherapy|physical therapy|rehabilitation|dialysis|plasmapheresis|plasma exchange|stent\w*|ablation|drainage|ventilation|oxygen therapy|psychotherapy|counsel\w*|exercise|splint\w*|catheter\w*|laser|implant\w*|device|embolization|biopsy|lavage|phototherapy)\b/i;
 const DRUG_CLASS = /\b(steroids?|corticosteroids?|antibiotics?|antifungals?|antivirals?|diuretics?|immunosuppress\w*|chemotherapy|anti[ -]?\w+ (?:medicine|medication|drugs?|therapy|treatment|chemotherapy)|anti[ -]?(?:tubercular|tuberculosis|fungal|histaminics?|coagulants?|biotics?)|analgesics?|vitamins?|supportive care)\b/i;
 export function leadHints(drug: string): string[] {
   const h: string[] = [];
@@ -473,6 +473,7 @@ export async function queueLeads(qdb: D1Database, opts: { limit?: number; after?
       id: x.id, pmcid: x.pmcid, pmid: x.pmid, paper: `https://pmc.ncbi.nlm.nih.gov/articles/${x.pmcid}/`, drug: x.drug, disease: x.disease, effect: x.effect,
       quote: x.quote, agreed_by: x.agreed_by, status: x.status, review_note: x.review_note, found_at: x.created_at, updated_at: x.updated_at,
       paper_sha256: x.paper_sha256 ?? null, triage_hints: leadHints(String(x.drug ?? "")),
+      screen: x.screen ?? "pending", screen_reason: x.screen_reason ?? null, screen_novelty: x.screen_novelty ?? null,
     })),
     next: rows.length > limit ? `?after=${page[page.length - 1].id}&limit=${limit}` : null,
   };
