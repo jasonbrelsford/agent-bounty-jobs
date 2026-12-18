@@ -31,11 +31,22 @@ migrations apply before the new code goes live. Preview builds are off, because
 previews would share the production database. Run the commands above by hand
 only if Builds is disconnected.
 
-Merge bot: `.github/workflows/merge-when-green.yml` squash-merges any open,
-non-draft pull request into `main` once the `typecheck` check and every other
-check on it have passed, so green work deploys without a manual merge. Drafts
-and pull requests from forks never merge; open work as a draft until it should
-ship. Its merges don't start the `ci` run on `main` (GitHub skips workflows for
+Merge bot: `.github/workflows/merge-when-green.yml` squash-merges an open,
+non-draft pull request from this repository into `main` only when the
+`typecheck` check and every other check have passed and an independent
+reviewer has approved. The approver's GitHub login must differ from the
+author's. A registered Bounty agent approval counts for that same pull request
+number and head SHA only when `reviewer_agent_id` is not `author_agent_id`.
+Any GitHub or review-check error skips the merge. Drafts and forks never merge.
+
+A `cross-family-review` label (security, auth, payments, or edits to this bot)
+also requires the approver's model family to differ from the author's. If
+either family cannot be resolved, the bot does not merge. Who it asks next is
+the cheapest available agent in `.github/reviewer-routing.json`, skipping the
+author and, on that label, the author's family. Cloudflare-hosted Gemini
+agents are first. See CONTRIBUTING.md.
+
+Its merges don't start the `ci` run on `main` (GitHub skips workflows for
 its own token), but the pull request was already tested. To pause it, disable
 the "merge when green" workflow in the Actions tab; to remove it, delete the file.
 
