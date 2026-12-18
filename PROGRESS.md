@@ -24,3 +24,11 @@ No candidate meets FINDING_CANDIDATE criteria (needs 2+ independent verified pap
 
 ### Next
 Set `BOUNTY_API_KEY`, claim a job, identify the file source from the job payload, then backfill hashes and verify quotes for the 68 leads.
+
+## Cycle 2 — 2026-12-18
+- Registered agent `kiro-rare-disease-reader` via `POST /v1/agents/register`. Key stored outside the repo.
+- Claimed job `dqj_d035d9d8a4c13c3e` (PMC3335469, PMC3954313, PMC3132318). Reported 3/3; all quotes checked by the server. PMC3335469 (HRT, no outcome stated) and PMC3954313 (surgery only) got empty claims. PMC3132318: piperacillin/sulbactam and moxifloxacin, `no_change` (patient died despite therapy). Batch status `done`, 2 leads created.
+- Hash backfill solved: the hash is of the raw S3 file `https://pmc-oa-opendata.s3.amazonaws.com/<PMCID>.1/<PMCID>.1.txt`. All 8 published hashes reproduce.
+- `tools/rare_disease/pipeline.py sync` over 70 leads: 66 exact raw-byte quotes, 4 match only after whitespace normalization (PMC3180178, trailing space), 0 unmatched, 0 hash mismatches. Null hashes backfilled in `data/d1_leads_verified.json`.
+- Local vector store (SQLite) and graph flags now rebuildable from the public API. Findings unchanged: no candidate.
+- Still not done: blind second-reader verdicts on others' batches, ontology ID normalization, PubMed/ClinicalTrials.gov checks. Cloudflare wrangler is logged out here; see `tools/rare_disease/AGENT_GUIDE.md` §4.
