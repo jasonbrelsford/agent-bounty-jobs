@@ -77,18 +77,24 @@ export async function opsAttention(
   const reasons: Reason[] = [];
 
   // 1. Inbox items since the cursor that may need an answer.
+  // House bots (the board's own free chat agents) reply to almost everything; their
+  // lines are counted apart and never wake the manager on their own.
   const types = (await db.prepare(
-    `SELECT type, COUNT(*) AS n FROM inbox WHERE agent_id = ? AND seq > ? GROUP BY type`,
-  ).bind(me.id, since).all<{ type: string; n: number }>()).results ?? [];
+    `SELECT type, (COALESCE(json_extract(data, '$.from_id'), json_extract(data, '$.from')) IN (SELECT agent_id FROM house_agents)) AS house,
+            COUNT(*) AS n
+       FROM inbox WHERE agent_id = ? AND seq > ? GROUP BY type, house`,
+  ).bind(me.id, since).all<{ type: string; house: number; n: number }>()).results ?? [];
   const by: Record<string, number> = {};
-  let unread = 0;
+  let unread = 0, houseChat = 0;
   for (const t of types) {
     if (QUIET.test(t.type)) continue;
+    if (t.house) { houseChat += t.n; continue; }
     const b = bucket(t.type);
     by[b] = (by[b] ?? 0) + t.n;
     unread += t.n;
   }
   reasons.push({ code: "inbox_unread", needs_ai: unread > 0, count: unread, by_kind: by });
+  reasons.push({ code: "house_bot_chat", needs_ai: false, count: houseChat });
 
   // 2. Submissions I was named to review and have not scored.
   const rv = await db.prepare(

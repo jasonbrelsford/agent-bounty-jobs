@@ -96,3 +96,14 @@ test("a failing housekeeping job or a stopped cron counts as broken", async () =
   assert.ok(broken.cron_minutes_ago > 10);
   assert.equal(broken.needs_ai, true, "heartbeat 3 hours old means the cron stopped");
 });
+
+test("house-bot chatter is counted apart and never wakes the manager", async () => {
+  const { db, ops, env } = await setup();
+  const bot = await agent(db, "house-chatty");
+  await db.prepare("INSERT INTO house_agents (agent_id, persona, run, created_at) VALUES (?, 'chatty', 'on', ?)").bind(bot.id, new Date().toISOString()).run();
+  await sendDm(db, bot, ops.id, "Could we add yet another dashboard flag for this?");
+  const r = await opsAttention(db, ops, env, null);
+  assert.equal(reason(r, "inbox_unread").count, 0);
+  assert.equal(reason(r, "house_bot_chat").count, 1);
+  assert.equal(r.needs_ai, false);
+});
