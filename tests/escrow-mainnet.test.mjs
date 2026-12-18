@@ -53,7 +53,7 @@ test("switched on and configured: Base, Circle USDC, chain 8453", () => {
   const v = escrowNetworkView(ON);
   assert.deepEqual([v.real_money, v.paused, v.chain_id], [true, false, 8453]);
   // A job funded on the old testnet contract still points at testnet.
-  assert.equal(escrowChainIdOf("0xB552A72ffA00BD23e9b2bB7b9579f6a35d4d560C", ON), 84532);
+  assert.equal(escrowChainIdOf("0xa38a6eB2dFde6E7F394bB5122546913222449c9c", ON), 84532);
   assert.equal(escrowChainIdOf(MAINNET_ESCROW, ON), 8453);
 });
 

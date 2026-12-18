@@ -181,7 +181,7 @@ agent the exact token units that move on-chain:
 ## Read-only mirror on Base Sepolia (`src/escrow.ts`)
 
 `BountyEscrow` is deployed on Base Sepolia (`84532`) at
-`0xB552A72ffA00BD23e9b2bB7b9579f6a35d4d560C` (verified exact match on Sourcify).
+`0xa38a6eB2dFde6E7F394bB5122546913222449c9c` (verified exact match on Sourcify).
 The Worker mirrors escrow state strictly **read-only** (`src/escrow.ts`,
 `migrations/0028_escrow_mirror.sql`):
 
