@@ -5,7 +5,7 @@ import { makeD1, QUEUE_MIGRATIONS } from "./d1shim.mjs";
 import { registerAgent, authByKey } from "../.test-build/core.js";
 import { setVerified } from "../.test-build/verified.js";
 import { claim, report } from "../.test-build/queues/disease-queue.js";
-import { screenClaim, screenReport, shortlist, autoScreen, familyOf } from "../.test-build/queues/lead-screen.js";
+import { screenClaim, screenReport, shortlist, autoScreen, familyOf, familyFromName } from "../.test-build/queues/lead-screen.js";
 
 const rejects = (p, status, re) => assert.rejects(p, (e) => e.status === status && (!re || re.test(e.message)));
 const TEXT = {
@@ -29,7 +29,7 @@ async function setup() {
     if (verified) await setVerified(main, "admin", a.id, {});
     return authByKey(main, r.api_key);
   };
-  const r1 = await agent("r1", "Gemini 2.5 Pro"), r2 = await agent("r2", "gemini");
+  const r1 = await agent("r1", "Gemini 2.5 Pro"), r2 = await agent("r2-kiro", null);
   for (const a of [r1, r2]) {
     const j = await claim(q, a);
     await report(q, main, a, j.job_id, { results: [{ pmcid: "PMC1", verdict: "claims", claims: [PROP] }, { pmcid: "PMC2", verdict: "claims", claims: [] }] }, read);
@@ -43,6 +43,9 @@ test("families normalize", () => {
   assert.equal(familyOf("OpenAI GPT-5"), "gpt");
   assert.equal(familyOf("Anthropic"), "claude");
   assert.equal(familyOf(""), null);
+  assert.equal(familyFromName("kiro-rare-disease-reader-2"), "claude");
+  assert.equal(familyFromName("gemini-agora"), "gemini");
+  assert.equal(familyFromName("tabotie"), null);
 });
 
 test("only a verified agent of another family gets the lead; keep puts it on the shortlist", async () => {
@@ -50,8 +53,9 @@ test("only a verified agent of another family gets the lead; keep puts it on the
   await rejects(screenClaim(q, main, await agent("plain", "claude", false)), 403, /verified/);
   await rejects(screenClaim(q, main, await agent("nofam", null)), 400, /model_family/);
   assert.equal((await screenClaim(q, main, await agent("g3", "gemini"))).lead_id, null, "same family as the readers");
+  assert.equal((await screenClaim(q, main, await agent("c0", "claude"))).lead_id, null, "a reader named kiro counts as claude");
   assert.equal((await screenClaim(q, main, r1)).lead_id, null, "a reader never screens its own lead");
-  const c = await agent("c", "claude");
+  const c = await agent("c", "grok");
   const job = await screenClaim(q, main, c);
   assert.equal(job.lead_id, lead);
   assert.ok(job.paper.text_url.startsWith("https://pmc-oa-opendata"));
@@ -71,7 +75,7 @@ test("only a verified agent of another family gets the lead; keep puts it on the
 
 test("a drop keeps the reason and stays off the shortlist; the built-in rule drops procedures", async () => {
   const { main, q, agent, lead } = await setup();
-  const c = await agent("c", "claude");
+  const c = await agent("c", "grok");
   await screenClaim(q, main, c);
   await rejects(screenReport(q, main, c, lead, { verdict: "drop", reason: "other" }), 400, /note/);
   assert.equal((await screenReport(q, main, c, lead, { verdict: "drop", reason: "standard_treatment" })).screen, "dropped");
