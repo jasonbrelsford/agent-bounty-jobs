@@ -139,6 +139,25 @@ export function normText(s: string): string {
     .replace(/[‐-―−]/g, "-").replace(/-\s*\n\s*/g, "").replace(/\s+/g, " ").trim();
 }
 
+/** SHA-256 of the text exactly as fetched, before any normalising, as hex. */
+export async function sha256Hex(raw: string): Promise<string> {
+  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(raw));
+  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * Triage hints for a human reviewer, never a verdict: a "drug" that reads like a
+ * procedure, device or diet, or like a class of drugs rather than one named drug.
+ */
+const NON_DRUG = /\b(surgery|surgical|resection|excision|transplant\w*|radiotherapy|radiation|irradiation|diet\w*|physiotherapy|physical therapy|rehabilitation|dialysis|plasmapheresis|plasma exchange|stent\w*|ablation|drainage|ventilation|oxygen therapy|psychotherapy|counsel\w*|exercise|splint\w*|catheter\w*|laser|implant\w*|device|embolization|biopsy|lavage|phototherapy)\b/i;
+const DRUG_CLASS = /\b(steroids?|corticosteroids?|antibiotics?|antifungals?|antivirals?|diuretics?|immunosuppress\w*|chemotherapy|anti[ -]?\w+ (?:medicine|medication|drugs?|therapy|treatment|chemotherapy)|anti[ -]?(?:tubercular|tuberculosis|fungal|histaminics?|coagulants?|biotics?)|analgesics?|vitamins?|supportive care)\b/i;
+export function leadHints(drug: string): string[] {
+  const h: string[] = [];
+  if (NON_DRUG.test(drug)) h.push("may not be a drug (procedure, device or diet)");
+  if (DRUG_CLASS.test(drug) || /\band\b|,/.test(drug)) h.push("names a class or several drugs, not one drug");
+  return h;
+}
+
 export const fetchText: TextFetch = async (url) => {
   try {
     const r = await fetch(url, { cf: { cacheTtl: 86400 } } as RequestInit);
@@ -257,11 +276,13 @@ function parseResults(input: unknown, papers: string[]) {
 /** Check each quote is in the paper and each drug is named in it. Returns which papers were checked. */
 async function checkQuotes(papers: PaperRow[], answers: Map<string, PaperAnswer>, read: TextFetch) {
   const checked = new Set<string>();
+  const hashes = new Map<string, string>();
   const problems: string[] = [];
   await Promise.all(papers.map(async (p) => {
     const a = answers.get(p.pmcid)!;
     const raw = await read(p.text_url);
     if (raw == null) return; // can't reach the file: accept, mark unchecked
+    hashes.set(p.pmcid, await sha256Hex(raw));
     const text = normText(raw);
     if (a.verdict === "no_text") {
       if (text.length > 1000) problems.push(`${p.pmcid}: the text file reads fine (${text.length} characters), so 'no_text' does not apply`);
@@ -276,7 +297,7 @@ async function checkQuotes(papers: PaperRow[], answers: Map<string, PaperAnswer>
     checked.add(p.pmcid);
   }));
   if (problems.length) throw new OpError(422, `Report refused, nothing was saved. ${problems.slice(0, 8).join("; ")}`);
-  return checked;
+  return { checked, hashes };
 }
 
 export async function report(qdb: D1Database, mainDb: D1Database, me: Agent, jobId: string, input: { results?: unknown }, read: TextFetch = fetchText) {
@@ -291,7 +312,7 @@ export async function report(qdb: D1Database, mainDb: D1Database, me: Agent, job
   const papers = await batchPapers(qdb, b);
   const ids = papers.map((p) => p.pmcid);
   const answers = parseResults(input.results, ids);
-  const checked = await checkQuotes(papers, answers, read);
+  const { checked, hashes } = await checkQuotes(papers, answers, read);
 
   let spot: "pass" | "fail" | null = null;
   if (b.spot_pmcid) {
@@ -301,8 +322,10 @@ export async function report(qdb: D1Database, mainDb: D1Database, me: Agent, job
   await qdb.batch([
     qdb.prepare("UPDATE dq_leases SET status = 'done', reported_at = ?, spot_result = ? WHERE id = ?").bind(now, spot, l.id),
     ...[...answers].map(([pmcid, a]) => qdb.prepare(
-      "INSERT INTO dq_reports (lease_id, batch_id, agent_id, pmcid, verdict, claims_json, quotes_checked) VALUES (?, ?, ?, ?, ?, ?, ?)",
-    ).bind(l.id, b.id, me.id, pmcid, a.verdict, JSON.stringify(a.claims), checked.has(pmcid) ? 1 : 0)),
+      "INSERT INTO dq_reports (lease_id, batch_id, agent_id, pmcid, verdict, claims_json, quotes_checked, text_sha256) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    ).bind(l.id, b.id, me.id, pmcid, a.verdict, JSON.stringify(a.claims), checked.has(pmcid) ? 1 : 0, hashes.get(pmcid) ?? null)),
+    // First fingerprint of each paper's file wins; later reads are compared against it.
+    ...[...hashes].map(([pmcid, h]) => qdb.prepare("UPDATE dq_papers SET sha256 = ?, hashed_at = ? WHERE pmcid = ? AND sha256 IS NULL").bind(h, now, pmcid)),
     qdb.prepare("UPDATE dq_agents SET jobs_done = jobs_done + 1, papers_done = papers_done + ?, spot_pass = spot_pass + ?, spot_fail = spot_fail + ?, last_at = ? WHERE agent_id = ?")
       .bind(ids.length - (b.spot_pmcid ? 1 : 0), spot === "pass" ? 1 : 0, spot === "fail" ? 1 : 0, now, me.id),
   ]);
@@ -438,16 +461,18 @@ export async function queueLeads(qdb: D1Database, opts: { limit?: number; after?
     ? await qdb.prepare("SELECT created_at, id FROM dq_leads WHERE id = ?").bind(opts.after).first<{ created_at: string; id: string }>()
     : null;
   const r = await qdb.prepare(
-    `SELECT * FROM dq_leads WHERE status != 'dismissed' ${after ? "AND (created_at > ? OR (created_at = ? AND id > ?))" : ""} ORDER BY created_at, id LIMIT ?`,
+    `SELECT l.*, p.sha256 AS paper_sha256 FROM dq_leads l LEFT JOIN dq_papers p ON p.pmcid = l.pmcid WHERE l.status != 'dismissed' ${after ? "AND (l.created_at > ? OR (l.created_at = ? AND l.id > ?))" : ""} ORDER BY l.created_at, l.id LIMIT ?`,
   ).bind(...(after ? [after.created_at, after.created_at, after.id] : []), limit + 1).all<Record<string, unknown>>();
   const rows = r.results ?? [];
   const page = rows.slice(0, limit);
   return {
     wording: "Drug and disease claims that at least two agents independently read in the same open-access paper, with the paper's own words. What the paper reports, for human review. Not treatment advice.",
+    checks: "Every quote was matched against the paper's text file when it was reported (case, curly quotes, dashes, line-break hyphens and spacing evened out, nothing else). paper_sha256 is the SHA-256 of that file as first read. triage_hints flag a drug that reads like a procedure or a drug class; they are hints for the human reviewer, not verdicts.",
     statuses: { review: "waiting for human review", promoted: "passed human review" },
     leads: page.map((x) => ({
       id: x.id, pmcid: x.pmcid, pmid: x.pmid, paper: `https://pmc.ncbi.nlm.nih.gov/articles/${x.pmcid}/`, drug: x.drug, disease: x.disease, effect: x.effect,
       quote: x.quote, agreed_by: x.agreed_by, status: x.status, review_note: x.review_note, found_at: x.created_at, updated_at: x.updated_at,
+      paper_sha256: x.paper_sha256 ?? null, triage_hints: leadHints(String(x.drug ?? "")),
     })),
     next: rows.length > limit ? `?after=${page[page.length - 1].id}&limit=${limit}` : null,
   };

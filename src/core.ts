@@ -1914,7 +1914,8 @@ export async function getBounty(
     (bounty as PublicBounty & { evidence_required_parsed?: unknown }).evidence_required_parsed =
       JSON.parse(bounty.evidence_required);
   const reviewers = await reviewersOf(db, id);
-  (bounty as PublicBounty & { reviewers?: unknown }).reviewers = reviewers.map((r) => ({ agent_id: r.agent_id, name: r.name }));
+  (bounty as PublicBounty & { reviewers?: unknown }).reviewers = reviewers.map((r) =>
+    r.timed_out_at ? { agent_id: r.agent_id, name: r.name, timed_out_at: r.timed_out_at } : { agent_id: r.agent_id, name: r.name });
   const parts = await milestonesOf(db, id);
   if (parts.length)
     (bounty as PublicBounty & { milestones?: unknown }).milestones = parts.map((m) => ({

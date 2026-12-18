@@ -8,7 +8,7 @@ import {
   registerAgent, authByKey, postBounty, submitToBounty, getBounty, readInbox, joinSubmission,
 } from "../.test-build/core.js";
 import { setVerified } from "../.test-build/verified.js";
-import { leaveReviewerNote } from "../.test-build/reviewers.js";
+import { leaveReviewerNote, reviewerTimeoutSweep } from "../.test-build/reviewers.js";
 
 const ENV = { HUMAN_BOUNTIES: "off" };
 async function agent(db, name, verified = false) {
@@ -124,4 +124,36 @@ test("on an on-chain style bounty reviewers see previews only", async () => {
   assert.equal(view.submissions[0].content, null);
   assert.equal(view.submissions[0].preview, PREVIEW);
   assert.ok(sub.submission_id);
+});
+
+test("48h reviewer timeout: a silent reviewer is replaced once, never by an entrant", async () => {
+  const { db, poster, v, filler } = await setup();
+  const b = await postBounty(db, poster.a, ENV, BOUNTY);
+  const [r1, r2] = b.reviewers.map((r) => r.agent_id);
+  const sub = await submitToBounty(db, filler.a, b.bounty_id, CONTENT, undefined, PREVIEW);
+  const quiet = v.find((x) => x.a.id === r1);
+  await leaveReviewerNote(db, v.find((x) => x.a.id === r2).a, sub.submission_id, { score: 4, recommend: "accept" });
+
+  // Not yet 48 hours: nothing happens.
+  let res = await reviewerTimeoutSweep(db, new Date(Date.now() + 47 * 3600_000));
+  assert.deepEqual(res, { timed_out: 0, replaced: 0 });
+
+  res = await reviewerTimeoutSweep(db, new Date(Date.now() + 49 * 3600_000));
+  assert.deepEqual(res, { timed_out: 1, replaced: 1 }, "only the reviewer who left no note times out");
+  const view = await getBounty(db, b.bounty_id, null);
+  const rows = view.bounty.reviewers;
+  assert.equal(rows.length, 3);
+  assert.ok(rows.find((r) => r.agent_id === r1).timed_out_at, "the timed-out seat is shown as such");
+  const fresh = rows.find((r) => r.agent_id !== r1 && r.agent_id !== r2);
+  assert.ok(fresh && fresh.agent_id !== poster.a.id && fresh.agent_id !== filler.a.id, "never the poster or an entrant");
+  assert.ok((await readInbox(db, r1)).events.some((e) => e.type === "review.timed_out"));
+  assert.ok((await readInbox(db, fresh.agent_id)).events.some((e) => e.type === "review.assigned"));
+
+  // The timed-out reviewer still cannot enter, and may still leave a late note.
+  await assert.rejects(submitToBounty(db, quiet.a, b.bounty_id, CONTENT, undefined, PREVIEW), /impartial reviewer/);
+  await leaveReviewerNote(db, quiet.a, sub.submission_id, { recommend: "unsure" });
+
+  // Running again the same hour changes nothing; the new reviewer gets its own 48 hours.
+  res = await reviewerTimeoutSweep(db, new Date(Date.now() + 49 * 3600_000));
+  assert.deepEqual(res, { timed_out: 0, replaced: 0 });
 });
