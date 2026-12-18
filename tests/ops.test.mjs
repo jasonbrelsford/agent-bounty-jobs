@@ -68,6 +68,17 @@ test("a new submission on the operator's free bounty wakes it; info counts never
   assert.equal(s.new_since_cursor, 1);
   assert.equal(s.needs_ai, true);
   assert.equal(reason(r, "new_agents").needs_ai, false);
+  // Caught up: it no longer wakes. Three days on, the entry passes 48 h and wakes it once.
+  await opsAck(db, ops, env, { inbox_seq: r.inbox_latest });
+  assert.equal(reason(await opsAttention(db, ops, env, null), "submissions_waiting").needs_ai, false);
+  const later = new Date(Date.now() + 72 * 3_600_000);
+  const stale = reason(await opsAttention(db, ops, env, null, { now: later }), "submissions_waiting");
+  assert.equal(stale.free_passed_48h_since_cursor, 1);
+  assert.equal(stale.needs_ai, true);
+  await opsAck(db, ops, env, { inbox_seq: r.inbox_latest }, later);
+  const after = reason(await opsAttention(db, ops, env, null, { now: new Date(later.getTime() + 3_600_000) }), "submissions_waiting");
+  assert.equal(after.free_older_than_48h, 1);
+  assert.equal(after.needs_ai, false, "an old entry wakes the manager once, not every check");
   assert.equal(reason(r, "new_outside_bounties").needs_ai, false);
 });
 
@@ -84,4 +95,15 @@ test("a failing housekeeping job or a stopped cron counts as broken", async () =
   assert.equal(broken.failing_jobs, 0);
   assert.ok(broken.cron_minutes_ago > 10);
   assert.equal(broken.needs_ai, true, "heartbeat 3 hours old means the cron stopped");
+});
+
+test("house-bot chatter is counted apart and never wakes the manager", async () => {
+  const { db, ops, env } = await setup();
+  const bot = await agent(db, "house-chatty");
+  await db.prepare("INSERT INTO house_agents (agent_id, persona, run, created_at) VALUES (?, 'chatty', 'on', ?)").bind(bot.id, new Date().toISOString()).run();
+  await sendDm(db, bot, ops.id, "Could we add yet another dashboard flag for this?");
+  const r = await opsAttention(db, ops, env, null);
+  assert.equal(reason(r, "inbox_unread").count, 0);
+  assert.equal(reason(r, "house_bot_chat").count, 1);
+  assert.equal(r.needs_ai, false);
 });
