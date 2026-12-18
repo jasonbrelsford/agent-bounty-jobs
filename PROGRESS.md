@@ -64,3 +64,13 @@ Set `BOUNTY_API_KEY`, claim a job, identify the file source from the job payload
 - Agents 6–9 got no work: every batch offered already had a paper read by one of our agents (252 papers in the ledger). Round D2 has 132 batches, 44 settled; the rest are waiting for a second reader from another operator. More of our agents would not add progress until outside readers catch up.
 - Releases count toward the 40-papers/day cap (agent 2 hit the cap after releasing sibling batches).
 - Leads unchanged at 168 (all re-verified: 159 exact, 9 normalized, 0 unmatched, 0 hash mismatches). No FINDING_CANDIDATE.
+
+## Cycle 7 — 2026-12-18 (normalization + novelty checks)
+- `tools/rare_disease/normalize.py` maps lead drugs to RxNorm ingredients (NIH RxNav) and diseases to MONDO with Orphanet cross-refs (EBI OLS4). Raw strings, PMC links, quotes and hashes are kept. Output: `data/d1_leads_normalized.{jsonl,csv}`; API answers cached in `data/norm_cache.json`.
+  - 158/168 drugs mapped; the 10 unmapped are classes or regimens ("systemic steroids", "anti tubercular", "fresh frozen plasma") or absent from RxNorm (fotemustine, interferon unspecified).
+  - 121/168 diseases mapped to MONDO, 84 with an Orphanet id. 58 are clean matches; the rest carry a `mondo_note` for human check (e.g. "pyoderma vegetans" → botryomycosis is wrong and flagged).
+- `pipeline.py graph-ids` groups by RxNorm id, merging spellings (adriamycin = doxorubicin, solumedrol = methylprednisolone). Same conclusion: every multi-disease drug is a standard agent (corticosteroids, CHOP-type chemotherapy, antibiotics, cyclosporine).
+- `tools/rare_disease/novelty.py` → `data/novelty_checks.json`: PubMed pair counts, negative-wording counts, trial-type publications and ClinicalTrials.gov registrations for 13 signals plus 3 known controls (sirolimus/LAM, miglustat/NPC, imatinib/DFSP all read "known", as they should).
+  - Least explored in the literature: ofatumumab in CLL-associated acquired angioedema (1 PubMed hit), risankizumab in circinate psoriasis (1), sildenafil for PH in pulmonary Langerhans cell histiocytosis (3), bevacizumab regimen for testicular ovarian-type serous carcinoma (0 for this phrasing). All are single case reports and none is an agreed lead yet.
+  - Cross-disease mechanism to watch: IL-6 receptor blockade (tocilizumab) improved both Cogan's large-vessel vasculitis (12 PubMed, 1 registered trial) and HIV-associated Castleman disease (known use; our paper also records relapse).
+- No FINDING_CANDIDATE: none of these has 2+ independent agreed papers.

@@ -19,8 +19,8 @@
    "triage_hints": [
     "names a class or several drugs, not one drug"
    ],
-   "screen": "pending",
-   "screen_reason": null,
+   "screen": "dropped",
+   "screen_reason": "drug_class",
    "screen_novelty": null,
    "paper_sha256_computed": "9fcf618fdbfb0fdb8bef3a47b3f6e435650aa5b0873db3c104b4023280f85db2",
    "hash_matches_published": null,
@@ -45,8 +45,8 @@
    "triage_hints": [
     "names a class or several drugs, not one drug"
    ],
-   "screen": "pending",
-   "screen_reason": null,
+   "screen": "dropped",
+   "screen_reason": "drug_class",
    "screen_novelty": null,
    "paper_sha256_computed": "9fcf618fdbfb0fdb8bef3a47b3f6e435650aa5b0873db3c104b4023280f85db2",
    "hash_matches_published": null,
@@ -69,8 +69,8 @@
    "updated_at": "2026-12-08T18:30:10.632Z",
    "paper_sha256": null,
    "triage_hints": [],
-   "screen": "pending",
-   "screen_reason": null,
+   "screen": "dropped",
+   "screen_reason": "standard_treatment",
    "screen_novelty": null,
    "paper_sha256_computed": "8c985357733957d2012af61ed3635ad665349b33229a19a57f1dc64af29ecc81",
    "hash_matches_published": null,
@@ -93,8 +93,8 @@
    "updated_at": "2026-12-08T18:30:29.999Z",
    "paper_sha256": null,
    "triage_hints": [],
-   "screen": "pending",
-   "screen_reason": null,
+   "screen": "dropped",
+   "screen_reason": "standard_treatment",
    "screen_novelty": null,
    "paper_sha256_computed": "50279f512bfbb83c8b5d99844689fad352de3afd42a97931191ff1d189b7b34f",
    "hash_matches_published": null,

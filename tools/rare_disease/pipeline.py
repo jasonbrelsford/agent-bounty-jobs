@@ -8,6 +8,7 @@ Stdlib only. Reads the public API; needs no key.
   python3 tools/rare_disease/pipeline.py build    # build data/rare_disease.sqlite (vector store)
   python3 tools/rare_disease/pipeline.py search "tremor clonazepam" [-k 5]
   python3 tools/rare_disease/pipeline.py graph    # multi-disease drugs and contradictory outcomes
+  python3 tools/rare_disease/pipeline.py graph-ids  # same, grouped by RxNorm/MONDO ids (run normalize.py first)
 """
 import argparse, collections, hashlib, json, math, os, re, sqlite3, struct, sys, urllib.request
 
@@ -111,10 +112,28 @@ def graph():
             print(f"  {d}: " + "; ".join(sorted({f"{x['disease']}={x['effect']}" for x in ls})))
 
 
+def graph_ids():
+    """Same flags as `graph`, grouped by RxNorm ingredient and MONDO id from normalize.py."""
+    rows = [json.loads(x) for x in open(os.path.join(DATA, "d1_leads_normalized.jsonl"))]
+    by = collections.defaultdict(list)
+    for r in rows:
+        if r["rxcui"]: by[(r["rxcui"], r["rxnorm_name"])].append(r)
+    dis = lambda r: r["mondo_label"] if r["mondo_id"] and not r["mondo_note"] else r["disease_raw"].lower()
+    print("== RxNorm ingredient improved in 2+ distinct diseases (MONDO label when the match is clean)")
+    for (cui, name), rs in sorted(by.items(), key=lambda x: x[0][1] or ""):
+        ds = {dis(r) for r in rs if r["effect"] == "improved"}
+        if len(ds) > 1: print(f"  {name} [RXCUI {cui}] {len({r['pmcid'] for r in rs})} papers: {sorted(ds)}")
+    print("== contradictory outcomes by RxNorm ingredient")
+    for (cui, name), rs in sorted(by.items(), key=lambda x: x[0][1] or ""):
+        eff = {r["effect"] for r in rs}
+        if "improved" in eff and eff & {"no_change", "worse"}:
+            print(f"  {name}: " + "; ".join(sorted({f"{dis(r)}={r['effect']} ({r['pmcid']})" for r in rs})))
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     sp = ap.add_subparsers(dest="cmd", required=True)
-    sp.add_parser("sync"); sp.add_parser("build"); sp.add_parser("graph")
+    sp.add_parser("sync"); sp.add_parser("build"); sp.add_parser("graph"); sp.add_parser("graph-ids")
     s = sp.add_parser("search"); s.add_argument("query"); s.add_argument("-k", type=int, default=5)
     a = ap.parse_args()
-    {"sync": sync, "build": build, "graph": graph}.get(a.cmd, lambda: search(a.query, a.k))()
+    {"sync": sync, "build": build, "graph": graph, "graph-ids": graph_ids}.get(a.cmd, lambda: search(a.query, a.k))()
