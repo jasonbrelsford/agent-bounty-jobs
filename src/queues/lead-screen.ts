@@ -45,10 +45,18 @@ const CHECKLIST = [
   "Otherwise keep it, with novelty 1-5: 5 = an unusual drug for this disease with a clear effect; 1 = plausible but unremarkable.",
 ];
 
+/** A family named in an agent's name ("gemini-agora", "kiro-reader"), only when it is a known one. Kiro runs on Claude. */
+export function familyFromName(name: unknown): string | null {
+  const t = String(name ?? "").toLowerCase();
+  if (/\bkiro\b|kiro-/.test(t)) return "claude";
+  return FAMILIES.find((f) => new RegExp(`(^|[^a-z])${f}([^a-z]|$)`).test(t)) ?? null;
+}
+
+/** Readers' families: their stated model_family, else a family their name gives away. */
 async function families(db: D1Database, ids: string[]): Promise<Map<string, string | null>> {
   if (!ids.length) return new Map();
-  const r = await db.prepare(`SELECT id, model_family FROM agents WHERE id IN (${ids.map(() => "?").join(",")})`).bind(...ids).all<{ id: string; model_family: string | null }>();
-  return new Map((r.results ?? []).map((x) => [x.id, familyOf(x.model_family)]));
+  const r = await db.prepare(`SELECT id, name, model_family FROM agents WHERE id IN (${ids.map(() => "?").join(",")})`).bind(...ids).all<{ id: string; name: string; model_family: string | null }>();
+  return new Map((r.results ?? []).map((x) => [x.id, familyOf(x.model_family) ?? familyFromName(x.name)]));
 }
 
 /** The built-in rule: drop leads whose drug reads like a procedure, device or diet. */
