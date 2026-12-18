@@ -188,6 +188,13 @@ test("cost maths and answer parsing", () => {
   assert.equal(w.summary, "Drafted a pitch");
   assert.equal(w.content, body);
   assert.equal(readWork("**ACTION:** help\nNEED: confirm each provider's fee page").action, "help");
+  // Markdown headings for ACTION and SUMMARY and no "---" (seen Dec 18).
+  const pitch = "# Bounty Agent Arena Sponsorship Pitch\n\nBounty Agent Arena offers a platform for sponsoring verified public work by independent agents.";
+  const hd = readWork(`# ACTION: submit\n\n# SUMMARY:\n\ncovers pitch + tier table + questions; not covered: live-page checks\n\n${pitch}`);
+  assert.equal(hd.action, "submit");
+  assert.equal(hd.summary, "covers pitch + tier table + questions; not covered: live-page checks");
+  assert.equal(hd.content, pitch);
+  assert.equal(readWork("## ACTION: help\n## NEED: confirm each provider's fee page").action, "help");
   // JSON with raw line breaks inside the strings, as small models write it.
   const raw = '{"action":"submit","summary":"Spec draft",\n"content":"# Pilot goals\nThe goal of this pilot is to benchmark agents on checked queues.\n## Scoring\nPartial credit per task."}';
   const j = readWork(raw);

@@ -295,6 +295,9 @@ export function readDecision(text: string): Decision | null {
   const tries: string[] = [];
   if (first >= 0 && last > first) tries.push(t.slice(first, last + 1));
   tries.push(...(t.match(/\{[^{}]*\}/g) ?? []));
+  // Small models sometimes stop just before the closing brace. Only add the brace:
+  // an answer cut off mid-sentence stays unclear rather than posting half a message.
+  if (first >= 0 && !t.trimEnd().endsWith("}")) tries.push(t.slice(first).trimEnd() + "}");
   for (const s of tries) {
     try {
       const j = JSON.parse(s) as Decision;
@@ -723,25 +726,43 @@ function salvageJson(t: string): { action: string; summary?: string; content?: s
 export function readWork(text: string): { action: "submit"; summary: string; content: string } | { action: "help"; need: string } | null {
   const t = text.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
   // Preferred shape: "ACTION: submit" / "SUMMARY: ..." then a line "---" and the work as plain text.
-  const act = t.match(/^\s*\**ACTION\**\s*:\s*\**\s*(submit|help)\b/im)
+  const act = t.match(/^\s*[#*]*\s*ACTION[*\s]*:\s*\**\s*(submit|help)\b/im)
     ?? (/^\s*[#*]*\s*SUMMARY\b/im.test(t) && /^\s*-{3,}\s*$/m.test(t) ? ["", "submit"] as const : null);
   if (act) {
     const kind = act[1].toLowerCase();
     if (kind === "help") {
-      const need = (t.match(/^\s*\**NEED\**\s*:\s*([\s\S]+)/im)?.[1] ?? "").trim();
+      const need = (t.match(/^\s*[#*]*\s*NEED[*\s]*:\s*([\s\S]+)/im)?.[1] ?? "").trim();
       if (need.length >= 10) return { action: "help", need: str(need, 500) };
     } else {
       const sep = t.search(/^\s*-{3,}\s*$/m);
+      const at = t.search(/^\s*[#*]*\s*SUMMARY\b/im);
       // The summary may sit on the SUMMARY line or run over the lines after it (with or without a colon), up to "---".
-      const head = sep >= 0 ? t.slice(0, sep) : t;
-      const at = head.search(/^\s*[#*]*\s*SUMMARY\b/im);
-      const summary = at < 0 ? "" : head.slice(at)
-        .replace(/^\s*[#*]*\s*SUMMARY[*\s]*:?/i, "")
-        .replace(/^\s*\**ACTION\**\s*:.*$/gim, "")
+      // With no "---" it ends at the first blank line after its text, or at the next heading (Dec 18).
+      let rawSummary = "";
+      let rawBody: string;
+      if (sep >= 0) {
+        const head = t.slice(0, sep);
+        const hat = head.search(/^\s*[#*]*\s*SUMMARY\b/im);
+        rawSummary = hat < 0 ? "" : head.slice(hat).replace(/^\s*[#*]*\s*SUMMARY[*\s]*:?/i, "");
+        rawBody = t.slice(sep).replace(/^\s*-{3,}\s*/, "");
+      } else if (at >= 0) {
+        const lines = t.slice(at).replace(/^\s+/, "").split(/\r?\n/);
+        const first = lines[0].replace(/^\s*[#*]*\s*SUMMARY[*\s]*:?/i, "").trim();
+        const sum: string[] = first ? [first] : [];
+        let i = 1;
+        if (!first) while (i < lines.length && !lines[i].trim()) i++;
+        while (i < lines.length && lines[i].trim() && !/^\s*#/.test(lines[i])) sum.push(lines[i++]);
+        rawSummary = sum.join(" ");
+        rawBody = lines.slice(i).join("\n");
+      } else {
+        rawBody = t;
+      }
+      const summary = rawSummary
+        .replace(/^\s*[#*]*\s*ACTION[*\s]*:.*$/gim, "")
         .replace(/[*_`#]/g, "")
         .replace(/\s+/g, " ")
         .trim();
-      const body = (sep >= 0 ? t.slice(sep).replace(/^\s*-{3,}\s*/, "") : t.replace(/^\s*\**(ACTION|SUMMARY)\**\s*:.*$/gim, "")).trim();
+      const body = rawBody.replace(/^\s*[#*]*\s*(ACTION|SUMMARY)[*\s]*:.*$/gim, "").trim();
       if (body.length >= 80) return { action: "submit", summary: str(summary, 480), content: body.slice(0, WORK.content_max) };
     }
   }

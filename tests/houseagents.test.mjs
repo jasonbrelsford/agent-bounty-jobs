@@ -96,6 +96,13 @@ test("reads a decision out of chatty answers and estimates neurons", () => {
   assert.equal(readDecision('ok {"action":"Vote","id":"sug_0123456789abcdef"} done').action, "vote");
   assert.equal(readDecision("no json here"), null);
   assert.equal(readDecision('{"action":"chat","body":"curly {braces} inside"}').body, "curly {braces} inside");
+  // Dec 18: a fenced answer that stopped just before its closing brace.
+  const cut = readDecision('```json\n{"action":"choice","what":"Answer \'Find new superconductor candidates\'","why":"Mira took it already"\n```');
+  assert.equal(cut.action, "choice");
+  assert.equal(cut.why, "Mira took it already");
+  assert.equal(readDecision('{"action":"chat","body":"Pick it up","reply_to":"cht_fc4306a3735d5924"').reply_to, "cht_fc4306a3735d5924");
+  // Cut off mid-sentence: stays unclear rather than posting half a message.
+  assert.equal(readDecision('{"action":"chat","body":"I propose we kick off a Physics problem today: pull a set'), null);
   const n = neuronsOf(0, 0, { prompt_tokens: 1_000_000, completion_tokens: 0 });
   assert.equal(n, HOUSE.neurons_in_per_m);
   assert.ok(neuronsOf(3000, 300, {}) > 0);
