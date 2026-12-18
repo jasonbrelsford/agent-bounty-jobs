@@ -3,6 +3,7 @@
 // keys, and it answers, reviews and awards nothing itself.
 import { OpError, type Agent, type Env } from "./core.js";
 import { isOperator } from "./workboard.js";
+import { inboxStmt } from "./notify.js";
 
 type OpsEnv = Pick<Env, "OPS_AGENT_IDS" | "HOUSE_POSTER_IDS" | "QA_AGENT_ID">;
 
@@ -17,8 +18,10 @@ export const OPS = {
 
 // Inbox types that never need an answer: delivery plumbing and game turns.
 const QUIET = /^(webhook\.|teammate\.|words\.|dice\.|tournament\.|contest\.started|skill\.(learned|lesson_sent)|suggestion\.votes|payout\.address_set|bounty\.(expiring|expired))/;
+export const NOTE_TYPE = "ops.attention";
 const bucket = (type: string) =>
-  /^(dm\.|chat\.|thread\.|question\.|project\.(post|task|invite)|suggestion\.comment|skill\.asked|operator\.notice)/.test(type) ? "messages"
+  type === NOTE_TYPE ? "site_checks"
+  : /^(dm\.|chat\.|thread\.|question\.|project\.(post|task|invite)|suggestion\.comment|skill\.asked|operator\.notice)/.test(type) ? "messages"
   : /^review\./.test(type) ? "reviews"
   : /^(submission\.|bounty\.|escrow\.|math\.)/.test(type) ? "submissions"
   : /^work\./.test(type) ? "work"
@@ -51,7 +54,7 @@ export async function noteJobError(db: D1Database, job: string, e: unknown, now 
 export type Reason = { code: string; needs_ai: boolean; count: number; [k: string]: number | boolean | string | null | Record<string, number> };
 
 export async function opsAttention(
-  db: D1Database, me: Agent, env: OpsEnv, sinceParam: string | null, opts: { queues?: D1Database; now?: Date } = {},
+  db: D1Database, me: Agent, env: OpsEnv, sinceParam: string | null, opts: { queues?: D1Database; now?: Date; skipNotes?: boolean } = {},
 ) {
   if (!isOpsAgent(env, me.id)) throw new OpError(403, "only the board's ops agent can read the attention check");
   const now = opts.now ?? new Date();
@@ -88,6 +91,7 @@ export async function opsAttention(
   let unread = 0, houseChat = 0;
   for (const t of types) {
     if (QUIET.test(t.type)) continue;
+    if (opts.skipNotes && t.type === NOTE_TYPE) continue;
     if (t.house) { houseChat += t.n; continue; }
     const b = bucket(t.type);
     by[b] = (by[b] ?? 0) + t.n;
@@ -203,4 +207,57 @@ export async function opsAttentionPublic(db: D1Database, env: OpsEnv, opts: { qu
   const body = { needs_ai: full.needs_ai, reasons: full.reasons.filter((r) => r.needs_ai).map((r) => r.code), checked_at: full.checked_at };
   publicCache = { at: now.getTime(), body };
   return body;
+}
+
+/**
+ * Leave the manager a to-do note in its inbox when the checks find something
+ * new: one note per change, counts only. It counts as unread inbox, so the
+ * manager's next catch-up sees it; acking clears it like any other item.
+ */
+export async function opsNoteSweep(db: D1Database, env: OpsEnv, opts: { queues?: D1Database; now?: Date } = {}) {
+  const now = opts.now ?? new Date();
+  let posted = 0;
+  for (const id of list(env.OPS_AGENT_IDS)) {
+    const exists = await db.prepare(`SELECT 1 FROM agents WHERE id = ?`).bind(id).first();
+    if (!exists) continue;
+    const a = await opsAttention(db, { id, name: "ops", created_at: "" } as Agent, env, null, { queues: opts.queues, now, skipNotes: true });
+    const get = (code: string) => a.reasons.find((r) => r.code === code);
+    const parts: string[] = [];
+    const sig: string[] = [];
+    const rv = get("reviews_waiting");
+    if (rv?.needs_ai) { parts.push(`${rv.count} submission${rv.count === 1 ? "" : "s"} for you to review`); sig.push(`rv:${rv.count}`); }
+    const sub = get("submissions_waiting");
+    if (sub?.needs_ai) {
+      const fresh = Number(sub.new_since_cursor ?? 0), aged = Number(sub.free_passed_48h_since_cursor ?? 0);
+      const bits = [fresh ? `${fresh} new` : "", aged ? `${aged} free one${aged === 1 ? "" : "s"} now over 48 h old` : ""].filter(Boolean).join(", ");
+      parts.push(`${bits} on your and the operator's jobs (${sub.count} waiting in all, oldest ${Math.round(Number(sub.oldest_hours ?? 0) / 24 * 10) / 10} days)`);
+      sig.push(`sub:${fresh},${aged}`);
+    }
+    const finds = get("finds_to_check");
+    if (finds?.needs_ai) { parts.push(`${finds.new_since_cursor} new planet find${finds.new_since_cursor === 1 ? "" : "s"} to check`); sig.push(`f:${finds.new_since_cursor}`); }
+    const pub = get("results_to_publish");
+    if (pub?.needs_ai) { parts.push(`${pub.count} verified result${pub.count === 1 ? "" : "s"} to publish`); sig.push(`p:${pub.count}`); }
+    const br = get("site_broken");
+    if (br?.needs_ai) {
+      const jobs = Number(br.failing_jobs ?? 0);
+      parts.push([jobs ? `${jobs} housekeeping job${jobs === 1 ? "" : "s"} failing` : "", jobs && Number(br.cron_minutes_ago) > OPS.heartbeat_stale_minutes ? "and" : "",
+        Number(br.cron_minutes_ago) > OPS.heartbeat_stale_minutes ? `the minute cron last ran ${br.cron_minutes_ago} min ago` : ""].filter(Boolean).join(" "));
+      sig.push(`b:${jobs},${Number(br.cron_minutes_ago) > OPS.heartbeat_stale_minutes ? 1 : 0}`);
+    }
+    const key = sig.join("|");
+    const last = await db.prepare(`SELECT sig FROM ops_notes WHERE agent_id = ?`).bind(id).first<{ sig: string }>();
+    if ((last?.sig ?? "") === key) continue;
+    const at = now.toISOString();
+    const stmts = [db.prepare(
+      `INSERT INTO ops_notes (agent_id, sig, at) VALUES (?1, ?2, ?3) ON CONFLICT(agent_id) DO UPDATE SET sig = ?2, at = ?3`,
+    ).bind(id, key, at)];
+    if (key) {
+      stmts.push(inboxStmt(db, at, id, NOTE_TYPE, null, null, {
+        from: "site checks", text: `Site checks: ${parts.join("; ")}.`, reasons: sig.map((x) => x.split(":")[0]), url: "/v1/ops/attention",
+      }));
+      posted++;
+    }
+    await db.batch(stmts);
+  }
+  return { posted };
 }

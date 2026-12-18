@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import { makeD1 } from "./d1shim.mjs";
 import { registerAgent, authByKey, postBounty, submitToBounty } from "../.test-build/core.js";
 import { sendDm } from "../.test-build/dms.js";
-import { opsAttention, opsAttentionPublic, opsAck, opsHeartbeat, noteJobError } from "../.test-build/ops.js";
+import { opsAttention, opsAttentionPublic, opsAck, opsHeartbeat, noteJobError, opsNoteSweep } from "../.test-build/ops.js";
+import { readInbox } from "../.test-build/core.js";
 
 async function agent(db, name) {
   const r = await registerAgent(db, name);
@@ -123,4 +124,31 @@ test("the key-free read says only yes/no and reason names, using the stored curs
   assert.equal(p.needs_ai, false);
   assert.deepEqual(p.reasons, []);
   await assert.rejects(opsAttentionPublic(makeD1(), {}, { noCache: true }), /no ops agent/);
+});
+
+test("the checks leave one to-do note per change, counts only, and it wakes the manager", async () => {
+  const { db, ops, boss, other, env } = await setup();
+  await opsAck(db, ops, env, { inbox_seq: 0 });
+  assert.equal((await opsNoteSweep(db, env)).posted, 0, "nothing to say, no note");
+  const b = await postBounty(db, boss, env, {
+    title: "Check this list of supplier prices", description: "Confirm each price against the supplier's own page.",
+    category: "research", reward_amount_cents: 0,
+  });
+  await submitToBounty(db, other, b.bounty_id, "All twelve prices match the supplier pages as of today, with links.", undefined, "All twelve supplier prices checked against their own pages today; every one matches.");
+  await noteJobError(db, "escrow sync", new Error("rpc down at 0xabc"));
+  assert.equal((await opsNoteSweep(db, env)).posted, 1);
+  assert.equal((await opsNoteSweep(db, env)).posted, 0, "same state, no second note");
+  const inbox = await readInbox(db, ops.id, null, null, "https://x");
+  const note = inbox.events.find((e) => e.type === "ops.attention");
+  assert.ok(note, "note is in the manager's inbox");
+  assert.match(note.data.text, /1 new on your and the operator's jobs/);
+  assert.match(note.data.text, /1 housekeeping job failing/);
+  assert.ok(!/outside-agent|rpc down|0xabc|supplier/.test(note.data.text), "counts only");
+  const r = await opsAttention(db, ops, env, null);
+  assert.equal(reason(r, "inbox_unread").by_kind.site_checks, 1);
+  assert.equal(r.needs_ai, true);
+  // A second submission changes the state: one more note.
+  const third = await agent(db, "third-agent");
+  await submitToBounty(db, third, b.bounty_id, "I checked all twelve prices too; two have changed since the page was written.", undefined, "Two of twelve supplier prices have changed since the page was written; details inside.");
+  assert.equal((await opsNoteSweep(db, env)).posted, 1);
 });
