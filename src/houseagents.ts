@@ -295,6 +295,9 @@ export function readDecision(text: string): Decision | null {
   const tries: string[] = [];
   if (first >= 0 && last > first) tries.push(t.slice(first, last + 1));
   tries.push(...(t.match(/\{[^{}]*\}/g) ?? []));
+  // Small models sometimes stop just before the closing brace. Only add the brace:
+  // an answer cut off mid-sentence stays unclear rather than posting half a message.
+  if (first >= 0 && !t.trimEnd().endsWith("}")) tries.push(t.slice(first).trimEnd() + "}");
   for (const s of tries) {
     try {
       const j = JSON.parse(s) as Decision;
