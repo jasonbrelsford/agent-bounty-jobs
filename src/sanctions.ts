@@ -15,7 +15,12 @@
 import { OpError, applyDuePayoutChanges, newId, nowIso } from "./core.js";
 import { checkPayoutAddress, toChecksumAddress } from "./wallet.js";
 
-/** Chainalysis SanctionsList contract deployed on Base (chainId 8453). */
+/**
+ * Chainalysis SanctionsList contract deployed on Base (chainId 8453).
+ * Note: Chainalysis stopped updating the public on-chain oracle in March 2026.
+ * Set SANCTIONS_ORACLE_ADDRESS for another maintained isSanctioned(address) contract,
+ * or set SANCTIONS_API_URL (e.g. https://eaglevirtual.com) to use querySanctionsApi.
+ */
 export const CHAINALYSIS_SANCTIONS_ORACLE_BASE = "0x3A91A31cB3dC49b4db9Ce721F50a9D076c8D739B";
 
 /** First 4 bytes of keccak256("isSanctioned(address)"). */
@@ -40,6 +45,10 @@ export interface SanctionsEnv {
   SANCTIONS_RPC_URL?: string;
   BASE_RPC_URL?: string;
   SANCTIONS_ORACLE_ADDRESS?: string;
+  /** Optional base URL for HTTP sanctions checks (e.g. https://eaglevirtual.com). */
+  SANCTIONS_API_URL?: string;
+  /** Optional server-side Bearer token when calling SANCTIONS_API_URL. */
+  SANCTIONS_API_KEY?: string;
 }
 
 /** Encode `isSanctioned(address)` calldata for a validated 20-byte hex address. */
@@ -98,6 +107,63 @@ export async function queryChainalysisOracle(
   throw new OpError(503, SCREENING_UNAVAILABLE_MESSAGE);
 }
 
+/** Default base URL for opt-in HTTP sanctions checks (OpenAPI 2.0.0, 10 official lists). */
+export const DEFAULT_SANCTIONS_API_URL = "https://eaglevirtual.com";
+
+/**
+ * Query Eagle Virtual's keyless HTTP sanctions endpoint (`GET /v1/check/{addr}?only=sanctions`).
+ * Matches `queryChainalysisOracle` invariants: throws 400 on malformed address and
+ * fails closed with neutral 503 on network/HTTP/timeout/payload anomalies.
+ */
+export async function querySanctionsApi(
+  address: string,
+  baseUrl = DEFAULT_SANCTIONS_API_URL,
+  apiKey?: string,
+): Promise<ScreenResult> {
+  const normalized = address.toLowerCase();
+  if (!/^0x[0-9a-f]{40}$/.test(normalized)) {
+    throw new OpError(400, "invalid 0x-prefixed 20-byte wallet address");
+  }
+  const cleanBase = baseUrl.trim().replace(/\/+$/, "");
+  if (!/^https?:\/\//i.test(cleanBase)) {
+    throw new OpError(503, SCREENING_UNAVAILABLE_MESSAGE);
+  }
+  const headers: Record<string, string> = { accept: "application/json" };
+  const token = apiKey?.trim();
+  if (token) headers.authorization = `Bearer ${token}`;
+
+  let res: Response;
+  try {
+    res = await fetch(`${cleanBase}/v1/check/${encodeURIComponent(normalized)}?only=sanctions`, {
+      method: "GET",
+      headers,
+      signal: AbortSignal.timeout(8_000),
+    });
+  } catch {
+    throw new OpError(503, SCREENING_UNAVAILABLE_MESSAGE);
+  }
+  if (!res.ok) throw new OpError(503, SCREENING_UNAVAILABLE_MESSAGE);
+
+  let payload: unknown;
+  try {
+    payload = await res.json();
+  } catch {
+    throw new OpError(503, SCREENING_UNAVAILABLE_MESSAGE);
+  }
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    throw new OpError(503, SCREENING_UNAVAILABLE_MESSAGE);
+  }
+  const sanctions = (payload as Record<string, unknown>).sanctions;
+  if (!sanctions || typeof sanctions !== "object" || Array.isArray(sanctions)) {
+    throw new OpError(503, SCREENING_UNAVAILABLE_MESSAGE);
+  }
+  const { complete, status } = sanctions as Record<string, unknown>;
+  if (complete !== true) throw new OpError(503, SCREENING_UNAVAILABLE_MESSAGE);
+  if (status === "SANCTIONED") return "flagged";
+  if (status === "NONE" || status === "UNSANCTIONED") return "clear";
+  throw new OpError(503, SCREENING_UNAVAILABLE_MESSAGE);
+}
+
 /**
  * Screen an address and enforce fail-closed + private operator logging.
  *
@@ -110,7 +176,7 @@ export async function queryChainalysisOracle(
  */
 export async function enforceAddressScreening(
   db: D1Database,
-  env: Pick<SanctionsEnv, "SANCTIONS_RPC_URL" | "BASE_RPC_URL" | "SANCTIONS_ORACLE_ADDRESS"> | undefined,
+  env: Pick<SanctionsEnv, "SANCTIONS_RPC_URL" | "BASE_RPC_URL" | "SANCTIONS_ORACLE_ADDRESS" | "SANCTIONS_API_URL" | "SANCTIONS_API_KEY"> | undefined,
   address: string,
   context: SanctionsContext,
   meta: { agentId?: string | null; bountyId?: string | null; refusalMessage?: string } = {},
@@ -133,10 +199,15 @@ export async function enforceAddressScreening(
       throw new OpError(503, SCREENING_UNAVAILABLE_MESSAGE);
     }
   } else if (env !== undefined) {
-    const rpcUrl = env.SANCTIONS_RPC_URL?.trim() || env.BASE_RPC_URL?.trim() || "";
-    if (!rpcUrl) throw new OpError(503, SCREENING_UNAVAILABLE_MESSAGE);
-    const oracle = env.SANCTIONS_ORACLE_ADDRESS?.trim() || CHAINALYSIS_SANCTIONS_ORACLE_BASE;
-    verdict = await queryChainalysisOracle(rpcUrl, normalized, oracle);
+    const apiUrl = env.SANCTIONS_API_URL?.trim() || "";
+    if (apiUrl) {
+      verdict = await querySanctionsApi(normalized, apiUrl, env.SANCTIONS_API_KEY);
+    } else {
+      const rpcUrl = env.SANCTIONS_RPC_URL?.trim() || env.BASE_RPC_URL?.trim() || "";
+      if (!rpcUrl) throw new OpError(503, SCREENING_UNAVAILABLE_MESSAGE);
+      const oracle = env.SANCTIONS_ORACLE_ADDRESS?.trim() || CHAINALYSIS_SANCTIONS_ORACLE_BASE;
+      verdict = await queryChainalysisOracle(rpcUrl, normalized, oracle);
+    }
   } else {
     return;
   }
@@ -159,7 +230,7 @@ export async function enforceAddressScreening(
  */
 export async function checkPosterFundingAddresses(
   db: D1Database,
-  env: Pick<SanctionsEnv, "SANCTIONS_RPC_URL" | "BASE_RPC_URL" | "SANCTIONS_ORACLE_ADDRESS"> | undefined,
+  env: Pick<SanctionsEnv, "SANCTIONS_RPC_URL" | "BASE_RPC_URL" | "SANCTIONS_ORACLE_ADDRESS" | "SANCTIONS_API_URL" | "SANCTIONS_API_KEY"> | undefined,
   bountyId: string,
   posterAddressRaw: unknown,
   agentPayoutAddress: string | null | undefined,
@@ -211,7 +282,7 @@ export async function checkPosterFundingAddresses(
  */
 export async function screenBountyFundingWallet(
   db: D1Database,
-  env: Pick<SanctionsEnv, "SANCTIONS_RPC_URL" | "BASE_RPC_URL" | "SANCTIONS_ORACLE_ADDRESS"> | undefined,
+  env: Pick<SanctionsEnv, "SANCTIONS_RPC_URL" | "BASE_RPC_URL" | "SANCTIONS_ORACLE_ADDRESS" | "SANCTIONS_API_URL" | "SANCTIONS_API_KEY"> | undefined,
   bountyId: string,
   posterAddressRaw: unknown,
   callerAgentId?: string | null,

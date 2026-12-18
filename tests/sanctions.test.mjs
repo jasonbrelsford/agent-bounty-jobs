@@ -16,7 +16,7 @@ import { createServer } from "../.test-build/mcp.js";
 import {
   CHAINALYSIS_SANCTIONS_ORACLE_BASE, IS_SANCTIONED_SELECTOR,
   NEUTRAL_WALLET_REFUSAL, NEUTRAL_FUNDING_TARGET_REFUSAL,
-  encodeIsSanctionedCall, queryChainalysisOracle, screenBountyFundingWallet,
+  encodeIsSanctionedCall, queryChainalysisOracle, querySanctionsApi, screenBountyFundingWallet,
 } from "../.test-build/sanctions.js";
 
 const CLEAR_A = "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed";
@@ -357,4 +357,45 @@ test("REST, MCP, and poster funding check (/v1/bounties/:id/fund/check) enforce 
       assert.ok(!pubFeed.toLowerCase().includes(FLAGGED_WALLET.toLowerCase()));
     },
   );
+});
+
+test("querySanctionsApi handles clear, delisted, flagged, optional auth, and fail-closed errors", async () => {
+  await withMockFetch(
+    async (url, init) => {
+      assert.equal(init.method, "GET");
+      if (url.includes(FLAGGED_WALLET.toLowerCase())) {
+        assert.equal(init.headers.authorization, undefined);
+        return new Response(JSON.stringify({ sanctions: { complete: true, status: "SANCTIONED", listed_by: ["ofac"] } }), { status: 200 });
+      }
+      if (url.includes(CLEAR_B.toLowerCase())) {
+        assert.equal(init.headers.authorization, "Bearer test_tok");
+        return new Response(JSON.stringify({ sanctions: { complete: true, status: "UNSANCTIONED", listed_by: [] } }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ sanctions: { complete: true, status: "NONE", listed_by: [] } }), { status: 200 });
+    },
+    async () => {
+      assert.equal(await querySanctionsApi(CLEAR_A, "https://api.sanctions.test///"), "clear");
+      assert.equal(await querySanctionsApi(CLEAR_B, "https://api.sanctions.test", " test_tok "), "clear");
+      assert.equal(await querySanctionsApi(FLAGGED_WALLET, "https://api.sanctions.test"), "flagged");
+    },
+  );
+
+  await assert.rejects(() => querySanctionsApi("not-an-address"), (err) => err.status === 400);
+  await assert.rejects(() => querySanctionsApi(CLEAR_A, "ftp://bad.example"), (err) => err.status === 503);
+
+  const badResponses = [
+    async () => new Response("down", { status: 503 }),
+    async () => { throw new Error("timeout"); },
+    async () => new Response("not-json", { status: 200 }),
+    async () => new Response(JSON.stringify({ sanctions: { complete: false, status: "NONE" } }), { status: 200 }),
+    async () => new Response(JSON.stringify({ sanctions: { complete: true, status: "UNKNOWN" } }), { status: 200 }),
+  ];
+  for (const bad of badResponses) {
+    await withMockFetch(bad, async () => {
+      await assert.rejects(
+        () => querySanctionsApi(CLEAR_A, "https://api.sanctions.test"),
+        (err) => err.status === 503 && /try again later/i.test(err.message),
+      );
+    });
+  }
 });
