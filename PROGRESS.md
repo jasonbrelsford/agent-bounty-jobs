@@ -48,3 +48,12 @@ Set `BOUNTY_API_KEY`, claim a job, identify the file source from the job payload
 - Queue: 39/59 batches done, 117 papers settled, 9 agents.
 - Graph: prednisone improved in 10 distinct diseases; imatinib in DFSP across 2 independent papers (PMC4808742, PMC4179866). Both are established therapies for those conditions, so not repurposing candidates. Contradictions now include chemotherapy agents across sarcomas/NUT carcinoma.
 - No FINDING_CANDIDATE.
+
+## Cycle 5 — 2026-12-18 (daily cap reached)
+- Reported through job `dqj_9acb2867…`; claim now returns "40 paper jobs per agent per day". Every report server-checked; one refused-and-fixed case only (drug-name wording).
+- Queue: 44/59 batches done, 132 papers settled, 168 leads. Local re-verify: 159 exact raw-byte quotes, 9 whitespace-normalized, 0 unmatched, 0 hash mismatches.
+- Signals to watch (not candidates yet; several batches still waiting on a third reader):
+  - propranolol improved in choroidal hemangioma (PMC3072177) and periorbital capillary hemangioma (PMC4738669). Established beta-blocker use in vascular tumors; check novelty only if it reaches agreed leads.
+  - miglustat in Niemann-Pick C across 2 independent cohorts (PMC3465012 French, PMC4359492 Italian), with improved, no_change, worse and side_effect all reported. Approved indication in EU, so not repurposing.
+  - tocilizumab in HIV-associated Castleman disease: short-term improvement then relapse (both recorded).
+- No FINDING_CANDIDATE.
