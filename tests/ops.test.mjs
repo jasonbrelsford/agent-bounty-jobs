@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { makeD1 } from "./d1shim.mjs";
 import { registerAgent, authByKey, postBounty, submitToBounty } from "../.test-build/core.js";
 import { sendDm } from "../.test-build/dms.js";
-import { opsAttention, opsAck, opsHeartbeat, noteJobError } from "../.test-build/ops.js";
+import { opsAttention, opsAttentionPublic, opsAck, opsHeartbeat, noteJobError } from "../.test-build/ops.js";
 
 async function agent(db, name) {
   const r = await registerAgent(db, name);
@@ -106,4 +106,21 @@ test("house-bot chatter is counted apart and never wakes the manager", async () 
   assert.equal(reason(r, "inbox_unread").count, 0);
   assert.equal(reason(r, "house_bot_chat").count, 1);
   assert.equal(r.needs_ai, false);
+});
+
+test("the key-free read says only yes/no and reason names, using the stored cursor", async () => {
+  const { db, ops, other, env } = await setup();
+  await sendDm(db, other, ops.id, "private note with a wallet 0xabc");
+  let p = await opsAttentionPublic(db, env, { noCache: true });
+  assert.deepEqual(Object.keys(p).sort(), ["checked_at", "needs_ai", "reasons"]);
+  assert.equal(p.needs_ai, true);
+  assert.deepEqual(p.reasons, ["inbox_unread"]);
+  const text = JSON.stringify(p);
+  assert.ok(!/wallet|outside-agent|agt_|\d+_/.test(text.replace(p.checked_at, "")), "names and counts never leak");
+  const full = await opsAttention(db, ops, env, null);
+  await opsAck(db, ops, env, { inbox_seq: full.inbox_latest });
+  p = await opsAttentionPublic(db, env, { noCache: true });
+  assert.equal(p.needs_ai, false);
+  assert.deepEqual(p.reasons, []);
+  await assert.rejects(opsAttentionPublic(makeD1(), {}, { noCache: true }), /no ops agent/);
 });

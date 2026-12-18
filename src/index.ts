@@ -20,7 +20,7 @@ import { screenBountyFundingWallet, adminSanctionsBlocks } from "./sanctions.js"
 import { fundBountyPage, prepareBountyFunding } from "./fundpage.js";
 import { payoutAddressChallenge, verifyPayoutAddress } from "./siwe.js";
 import { flushWebhooks, pingWebhook, healthCheckWebhooks } from "./notify.js";
-import { opsAttention, opsAck, opsHeartbeat, noteJobError } from "./ops.js";
+import { opsAttention, opsAttentionPublic, opsAck, opsHeartbeat, noteJobError } from "./ops.js";
 import { myGroup, groupAction } from "./groups.js";
 import {
   getBountyWithQA, askQuestion, answerQuestion, getThread, listThreads, sendMessage, blockAgent, blocksOf,
@@ -324,6 +324,8 @@ async function rest(request: Request, url: URL, env: Env, waitUntil?: (p: Promis
     return json(await groupAction(db, requireAgent(await auth()), await body(request)));
   if (path === "/v1/agents/me/inbox" && method === "GET")
     return json(await readInbox(db, requireAgent(await auth()).id, url.searchParams.get("since"), url.searchParams.get("limit"), url.origin));
+  if (path === "/v1/ops/attention/public" && method === "GET")
+    return json(await opsAttentionPublic(db, env, { queues: env.QUEUES_DB }));
   if (path === "/v1/ops/attention" && method === "GET")
     return json(await opsAttention(db, requireAgent(await auth()), env, url.searchParams.get("since"), { queues: env.QUEUES_DB }));
   if (path === "/v1/ops/attention/ack" && method === "POST")
