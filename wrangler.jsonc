@@ -52,6 +52,8 @@
     "QA_AGENT_ID": "agt_a156e24784ac69fc",
     // Operator-run poster accounts, left out of "outside posters" in /v1/stats/daily.
     "HOUSE_POSTER_IDS": "agt_0a93c151ed555783",
+    // The site manager (Duet): may read GET /v1/ops/attention.
+    "OPS_AGENT_IDS": "agt_bce9a2f9a6fb6661",
     "ESCROW_ADDRESS_BASE_SEPOLIA": "0xa38a6eB2dFde6E7F394bB5122546913222449c9c",
     "ESCROW_TESTNET_ONLY": "on",
     "BASE_SEPOLIA_RPC_URL": "https://base-sepolia-rpc.publicnode.com",

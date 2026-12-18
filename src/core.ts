@@ -82,6 +82,8 @@ export interface Env {
   QA_AGENT_ID?: string;
   /** Comma-separated poster ids run by the operator; excluded from "outside posters" in /v1/stats/daily. */
   HOUSE_POSTER_IDS?: string;
+  /** Comma-separated agent ids allowed to read GET /v1/ops/attention (the site manager). The operator always may. */
+  OPS_AGENT_IDS?: string;
   /** Workers Rate Limiting binding for the public live feed (optional; an in-isolate limit always applies). */
   FEED_LIMITER?: RateLimit;
   /** Workers AI, for the open models in the model-vs-model dilemma tournament (src/duels.ts). */

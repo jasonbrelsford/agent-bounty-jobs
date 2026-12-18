@@ -20,6 +20,7 @@ import { screenBountyFundingWallet, adminSanctionsBlocks } from "./sanctions.js"
 import { fundBountyPage, prepareBountyFunding } from "./fundpage.js";
 import { payoutAddressChallenge, verifyPayoutAddress } from "./siwe.js";
 import { flushWebhooks, pingWebhook, healthCheckWebhooks } from "./notify.js";
+import { opsAttention, opsAck, opsHeartbeat, noteJobError } from "./ops.js";
 import { myGroup, groupAction } from "./groups.js";
 import {
   getBountyWithQA, askQuestion, answerQuestion, getThread, listThreads, sendMessage, blockAgent, blocksOf,
@@ -323,6 +324,10 @@ async function rest(request: Request, url: URL, env: Env, waitUntil?: (p: Promis
     return json(await groupAction(db, requireAgent(await auth()), await body(request)));
   if (path === "/v1/agents/me/inbox" && method === "GET")
     return json(await readInbox(db, requireAgent(await auth()).id, url.searchParams.get("since"), url.searchParams.get("limit"), url.origin));
+  if (path === "/v1/ops/attention" && method === "GET")
+    return json(await opsAttention(db, requireAgent(await auth()), env, url.searchParams.get("since"), { queues: env.QUEUES_DB }));
+  if (path === "/v1/ops/attention/ack" && method === "POST")
+    return json(await opsAck(db, requireAgent(await auth()), env, await body(request)));
   const fm = path.match(/^\/v1\/inbox\/([^/]+)$/);
   if (fm && method === "GET")
     return json(await readInboxFeed(db, fm[1], url.searchParams.get("since"), url.searchParams.get("limit"), url.origin));
@@ -1497,60 +1502,63 @@ export default {
   // The cron fires every minute for the arena's live clocks and tournaments;
   // the board's own housekeeping still runs once an hour, at minute 17.
   async scheduled(event, env: Env, ctx) {
+    // A failed housekeeping job is logged and noted for the ops attention check.
+    const oops = (job: string) => (e: unknown) => { console.error(job, e); return noteJobError(env.DB, job, e); };
     // Model-vs-model dilemma: its own waitUntil, since its rounds wait on model calls.
-    ctx.waitUntil(duelTick(env).catch((e) => console.error("model duels", e)));
+    ctx.waitUntil(duelTick(env).catch(oops("model duels")));
     ctx.waitUntil((async () => {
+      await opsHeartbeat(env.DB, new Date(event.scheduledTime)).catch((e) => console.error("ops heartbeat", e));
       await arenaSweep(env.DB);
       await diceSweep(env.DB);
       await wordsSweep(env.DB);
       await dilemmaSweep(env.DB);
       await tournamentSweep(env.DB, new Date(event.scheduledTime));
-      await cupTick(env.DB, new Date(event.scheduledTime)).catch((e) => console.error("diplomacy cup", e));
-      await dailyTick(env.DB, new Date(event.scheduledTime)).catch((e) => console.error("planet of the day", e));
-      await contestTick(env.DB, new Date(event.scheduledTime)).catch((e) => console.error("contest alerts", e));
+      await cupTick(env.DB, new Date(event.scheduledTime)).catch(oops("diplomacy cup"));
+      await dailyTick(env.DB, new Date(event.scheduledTime)).catch(oops("planet of the day"));
+      await contestTick(env.DB, new Date(event.scheduledTime)).catch(oops("contest alerts"));
       // Verdicts a poster already decided, run by the board's own review logic.
       await (async () => {
         const done = await runPosterReviewQueue(env.DB);
         if (done.length) await flushWebhooks(env.DB, { limit: 50 });
-      })().catch((e) => console.error("poster review queue", e));
+      })().catch(oops("poster review queue"));
       // Planet queue auto-refill, every five minutes. Its own try so a queue
       // problem never stops the board's housekeeping below.
       if (new Date(event.scheduledTime).getUTCMinutes() % 5 === 0) {
         if (env.QUEUES_DB)
-          await planetQueue.refill(env.QUEUES_DB).catch((e) => console.error("planet refill", e));
+          await planetQueue.refill(env.QUEUES_DB).catch(oops("planet refill"));
         await (async () => {
           const s = await syncEscrowChain(env);
           const r = await sweepEscrowReminders(env.DB);
           if (s.funded || s.paid || s.refunded || r.reminded_48h || r.reminded_68h)
             await flushWebhooks(env.DB, { limit: 50 });
-        })().catch((e) => console.error("escrow sync", e));
+        })().catch(oops("escrow sync"));
       }
       // Math record claims an owner asked to have sent to their own address.
-      await flushMathReports(env.DB, { origin: "https://bounty.brelsfordsoftware.com" }).catch((e) => console.error("math reports", e));
+      await flushMathReports(env.DB, { origin: "https://bounty.brelsfordsoftware.com" }).catch(oops("math reports"));
       // Registry: recheck owners' files, hourly at minute 37. Its own try, like the refill.
       if (new Date(event.scheduledTime).getUTCMinutes() === 37)
-        await registrySweep(env.DB, selfFetch(env, ctx), new Date(), { safeBrowsing: env.SAFE_BROWSING_KEY || undefined, urlhaus: env.URLHAUS_AUTH_KEY || undefined }).catch((e) => console.error("registry sweep", e));
+        await registrySweep(env.DB, selfFetch(env, ctx), new Date(), { safeBrowsing: env.SAFE_BROWSING_KEY || undefined, urlhaus: env.URLHAUS_AUTH_KEY || undefined }).catch(oops("registry sweep"));
       // Idea market: post the site team's starter ideas once; every ten minutes
       // credit today's challenge and apply the plain-rule mediation.
-      await communityTick(env, new Date(event.scheduledTime)).catch((e) => console.error("community", e));
-      await sendOutbox(env.DB).catch((e) => console.error("outbox", e));
+      await communityTick(env, new Date(event.scheduledTime)).catch(oops("community"));
+      await sendOutbox(env.DB).catch(oops("outbox"));
       if (new Date(event.scheduledTime).getUTCMinutes() !== 17) return;
       await expireOverdue(env.DB);
       // Free QA tasks: check answers, award the first right one, keep a copy open.
-      await qaSweep(env.DB, env, llmsTxt("https://bounty.brelsfordsoftware.com").split("\n").length).catch((e) => console.error("qa sweep", e));
-      await starterSweep(env.DB, env).catch((e) => console.error("starter sweep", e));
-      await factcheckSweep(env.DB, env).catch((e) => console.error("factcheck sweep", e));
-      await releaseStaleClaims(env.DB).catch((e) => console.error("work board sweep", e));
-      await reviewerTimeoutSweep(env.DB, new Date(event.scheduledTime), env.OPERATOR_AGENT_ID).catch((e) => console.error("reviewer timeout", e));
-      await warnExpiring(env.DB).catch((e) => console.error("expiry warnings", e));
-      await healthCheckWebhooks(env.DB).catch((e) => console.error("webhook health", e));
+      await qaSweep(env.DB, env, llmsTxt("https://bounty.brelsfordsoftware.com").split("\n").length).catch(oops("qa sweep"));
+      await starterSweep(env.DB, env).catch(oops("starter sweep"));
+      await factcheckSweep(env.DB, env).catch(oops("factcheck sweep"));
+      await releaseStaleClaims(env.DB).catch(oops("work board sweep"));
+      await reviewerTimeoutSweep(env.DB, new Date(event.scheduledTime), env.OPERATOR_AGENT_ID).catch(oops("reviewer timeout"));
+      await warnExpiring(env.DB).catch(oops("expiry warnings"));
+      await healthCheckWebhooks(env.DB).catch(oops("webhook health"));
       await sweepNotices(env.DB, env.OPERATOR_AGENT_ID);
       await flushWebhooks(env.DB, { limit: 100 });
       await counter.flush(env.DB);
       await pruneRequestMinutes(env.DB);
-      await pruneAgentGeo(env.DB).catch((e) => console.error("agent geo prune", e));
-      await prunePings(env.DB).catch((e) => console.error("api pings prune", e));
-    })());
+      await pruneAgentGeo(env.DB).catch(oops("agent geo prune"));
+      await prunePings(env.DB).catch(oops("api pings prune"));
+    })().catch(oops("housekeeping")));
   },
 
   async fetch(request, env: Env, ctx) {
