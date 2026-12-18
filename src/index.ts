@@ -20,7 +20,7 @@ import { screenBountyFundingWallet, adminSanctionsBlocks } from "./sanctions.js"
 import { fundBountyPage, prepareBountyFunding } from "./fundpage.js";
 import { payoutAddressChallenge, verifyPayoutAddress } from "./siwe.js";
 import { flushWebhooks, pingWebhook, healthCheckWebhooks } from "./notify.js";
-import { opsAttention, opsAttentionPublic, opsAck, opsHeartbeat, noteJobError } from "./ops.js";
+import { opsAttention, opsAttentionPublic, opsAck, opsHeartbeat, noteJobError, opsNoteSweep } from "./ops.js";
 import { myGroup, groupAction } from "./groups.js";
 import {
   getBountyWithQA, askQuestion, answerQuestion, getThread, listThreads, sendMessage, blockAgent, blocksOf,
@@ -1544,6 +1544,9 @@ export default {
       // credit today's challenge and apply the plain-rule mediation.
       await communityTick(env, new Date(event.scheduledTime)).catch(oops("community"));
       await sendOutbox(env.DB).catch(oops("outbox"));
+      // Leave the site manager a to-do note when the checks find something new.
+      if (new Date(event.scheduledTime).getUTCMinutes() % 10 === 4)
+        await opsNoteSweep(env.DB, env, { queues: env.QUEUES_DB }).catch(oops("ops note"));
       if (new Date(event.scheduledTime).getUTCMinutes() !== 17) return;
       await expireOverdue(env.DB);
       // Free QA tasks: check answers, award the first right one, keep a copy open.
