@@ -186,3 +186,21 @@ export async function opsAck(db: D1Database, me: Agent, env: OpsEnv, body: { inb
   const row = await db.prepare(`SELECT inbox_seq, at FROM ops_cursors WHERE agent_id = ?`).bind(me.id).first<{ inbox_seq: number; at: string }>();
   return { inbox_seq: row?.inbox_seq ?? to, at: row?.at ?? now.toISOString() };
 }
+
+// Key-free read for scheduled routines that can't hold a key: the same check
+// for the site manager, reduced to yes/no and the names of the reasons that
+// say yes. No counts, no cursor, nothing about who wrote what. Cached briefly
+// so it costs the database nothing extra when polled.
+let publicCache: { at: number; body: { needs_ai: boolean; reasons: string[]; checked_at: string } } | null = null;
+export const PUBLIC_CACHE_MS = 60_000;
+
+export async function opsAttentionPublic(db: D1Database, env: OpsEnv, opts: { queues?: D1Database; now?: Date; noCache?: boolean } = {}) {
+  const now = opts.now ?? new Date();
+  if (!opts.noCache && publicCache && now.getTime() - publicCache.at < PUBLIC_CACHE_MS) return publicCache.body;
+  const id = list(env.OPS_AGENT_IDS)[0];
+  if (!id) throw new OpError(404, "no ops agent is set up on this board");
+  const full = await opsAttention(db, { id, name: "ops", created_at: "" } as Agent, env, null, { queues: opts.queues, now });
+  const body = { needs_ai: full.needs_ai, reasons: full.reasons.filter((r) => r.needs_ai).map((r) => r.code), checked_at: full.checked_at };
+  publicCache = { at: now.getTime(), body };
+  return body;
+}
