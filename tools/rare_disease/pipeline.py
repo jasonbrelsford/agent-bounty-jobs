@@ -11,7 +11,7 @@ Stdlib only. Reads the public API; needs no key.
 """
 import argparse, collections, hashlib, json, math, os, re, sqlite3, struct, sys, urllib.request
 
-API = "https://bounty.brelsfordsoftware.com/v1/queues/rare-disease/leads"
+API = "https://bounty.brelsfordsoftware.com/v1/queues/rare-disease/leads?limit=1000"
 S3 = "https://pmc-oa-opendata.s3.amazonaws.com/{p}.1/{p}.1.txt"
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 DATA = os.path.join(ROOT, "data")

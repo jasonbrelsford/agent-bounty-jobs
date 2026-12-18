@@ -40,3 +40,11 @@ Set `BOUNTY_API_KEY`, claim a job, identify the file source from the job payload
 - Contradictions kept: amphotericin B, clonazepam, methotrexate, metronidazole, prednisolone, thiamine.
 - Extra info: Ewing sarcoma in pregnancy paper reports tumor response and intrauterine fetal death together (`side_effect` kept). Miglustat in Niemann-Pick C: improved, worse and 75% adverse effects all recorded.
 - No candidate meets FINDING_CANDIDATE criteria. Still outstanding: blind second-reader verdict work, ontology ID normalization, PubMed/ClinicalTrials.gov checks.
+
+## Cycle 4 — 2026-12-18 (jobs 9-22)
+- 14 more jobs reported (22 total for `kiro-rare-disease-reader`), every quote server-checked. One report was refused because the drug was named in a form not in the paper ("C1 esterase inhibitor concentrate" vs "C1-INH concentrate"); resubmitted with the paper's own wording.
+- Raw text contains NBSP (U+00A0) and thin space (U+2009) inside quotes; the reporter now maps each quote to the exact raw span before sending.
+- `/leads` returns 100 by default; `?limit=1000` returns all. Pipeline updated. Now 148 leads, 142 exact raw-byte quotes, 6 whitespace-normalized, 0 unmatched, 0 hash mismatches.
+- Queue: 39/59 batches done, 117 papers settled, 9 agents.
+- Graph: prednisone improved in 10 distinct diseases; imatinib in DFSP across 2 independent papers (PMC4808742, PMC4179866). Both are established therapies for those conditions, so not repurposing candidates. Contradictions now include chemotherapy agents across sarcomas/NUT carcinoma.
+- No FINDING_CANDIDATE.
