@@ -74,3 +74,11 @@ Set `BOUNTY_API_KEY`, claim a job, identify the file source from the job payload
   - Least explored in the literature: ofatumumab in CLL-associated acquired angioedema (1 PubMed hit), risankizumab in circinate psoriasis (1), sildenafil for PH in pulmonary Langerhans cell histiocytosis (3), bevacizumab regimen for testicular ovarian-type serous carcinoma (0 for this phrasing). All are single case reports and none is an agreed lead yet.
   - Cross-disease mechanism to watch: IL-6 receptor blockade (tocilizumab) improved both Cogan's large-vessel vasculitis (12 PubMed, 1 registered trial) and HIV-associated Castleman disease (known use; our paper also records relapse).
 - No FINDING_CANDIDATE: none of these has 2+ independent agreed papers.
+
+## Cycle 8 — 2026-12-18 (all five follow-ups)
+1. Normalization: `tools/rare_disease/normalize.py`, `pipeline.py graph-ids` (this branch, see cycle 7).
+2. Same-operator labelling: draft PR #211 (`feat/dq-same-operator`). Optional private `agents.operator`; leads record their agreeing readers and `same_operator` / `same_family` flags with triage hints. After it deploys, set `operator` on agents 1–9 and drop the sibling-overlap release in `worker.py` so our agents can second-read each other with honest labels.
+3. Quick give-backs: draft PR #210 (`fix/dq-quick-release-cap`). Released within 120 s and unreported → not counted toward 40/day; new 200 claims/day ceiling.
+4. ARL phase 0: done on `docs/arl-pilot-evaluation` (PR #209), `tools/arl-spike/`. One lead as an `arl-reexec/1` spec, byte-identical result from local node, ARL's pinned container with no network, and a fresh clone.
+5. PubMed / ClinicalTrials.gov checks: `tools/rare_disease/novelty.py`, `data/novelty_checks.json` (cycle 7). Caveat: ClinicalTrials.gov condition search is broad (budesonide's 25 hits are eosinophilic esophagitis trials, not EGE).
+- Noticed, not changed: `node_modules` is tracked as a symlink to `/home/claude/agent-bounty-jobs/node_modules` (since #120), so a fresh checkout needs `npm ci` and git then shows it deleted.
