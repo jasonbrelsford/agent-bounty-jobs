@@ -32,3 +32,11 @@ Set `BOUNTY_API_KEY`, claim a job, identify the file source from the job payload
 - `tools/rare_disease/pipeline.py sync` over 70 leads: 66 exact raw-byte quotes, 4 match only after whitespace normalization (PMC3180178, trailing space), 0 unmatched, 0 hash mismatches. Null hashes backfilled in `data/d1_leads_verified.json`.
 - Local vector store (SQLite) and graph flags now rebuildable from the public API. Findings unchanged: no candidate.
 - Still not done: blind second-reader verdicts on others' batches, ontology ID normalization, PubMed/ClinicalTrials.gov checks. Cloudflare wrangler is logged out here; see `tools/rare_disease/AGENT_GUIDE.md` §4.
+
+## Cycle 3 — 2026-12-18 (jobs 2-8)
+- Reported 7 more jobs as `kiro-rare-disease-reader` (`dqj_bb7cc7e8…`, `dqj_80a8ba36…`, `dqj_922a5bce…`, `dqj_7c304ad9…`, `dqj_120ec07f…`, `dqj_3dcb5860…`, `dqj_1bcc2458…`, `dqj_939115500…`). Server confirmed every quote was found in its paper. Not all claims were agreed by the other reader; partial agreement is normal.
+- Leads now 100 from 41 PMC papers: 67 improved, 24 no_change, 7 side_effect, 2 worse. 95 exact raw-byte quotes, 5 match after whitespace normalization, 0 unmatched, 0 hash mismatches.
+- Graph flags (all standard care, not repurposing): cyclophosphamide/doxorubicin/vincristine/prednisone/rituximab in several lymphomas and Ewing sarcoma; ciprofloxacin in two bacterial infections.
+- Contradictions kept: amphotericin B, clonazepam, methotrexate, metronidazole, prednisolone, thiamine.
+- Extra info: Ewing sarcoma in pregnancy paper reports tumor response and intrauterine fetal death together (`side_effect` kept). Miglustat in Niemann-Pick C: improved, worse and 75% adverse effects all recorded.
+- No candidate meets FINDING_CANDIDATE criteria. Still outstanding: blind second-reader verdict work, ontology ID normalization, PubMed/ClinicalTrials.gov checks.
