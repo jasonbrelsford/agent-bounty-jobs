@@ -68,7 +68,12 @@ Bottom line:
 
 Each phase sits on its own branch and PR. Phases 1 and up need a yes from Jason.
 
-0. **Spike (no money, no ARL account).**
+0. **Spike: done 2026-12-18 in [`tools/arl-spike/`](../tools/arl-spike/README.md).** Lead
+   `dql_b8105d8ac0be0234` is written as an `arl-reexec/1` spec. It produces the same
+   `result.json` (sha256 `3367b6ca…`) from local node, from ARL's pinned container with the
+   network off, and from a fresh clone at the pinned commit. The check also found that this lead's
+   quote matches only after normalization, because the paper has a thin space in "20 mg".
+   Original plan for phase 0:
    - Write `tools/rare_disease/arl/check_lead.mjs` and an `arl-reexec/1` spec for one lead. The
      inputs are the raw S3 PMC file pinned by SHA-256 and the lead's quote. The output
      `result.json` holds the SHA-256 match and the quote offset, with the network off.

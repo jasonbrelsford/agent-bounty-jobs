@@ -1,0 +1,38 @@
+{
+ "version": "arl-reexec/1",
+ "container_digest": "docker.io/library/node@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a",
+ "inputs": [
+  {
+   "kind": "git",
+   "path": "repo",
+   "url": "https://github.com/jasonbrelsford/agent-bounty-jobs",
+   "commit": "322238cd2cb54df60414e495fc3b554cb843a6af"
+  },
+  {
+   "kind": "file",
+   "path": "paper.txt",
+   "url": "https://pmc-oa-opendata.s3.amazonaws.com/PMC3312260.1/PMC3312260.1.txt",
+   "sha256": "e38ee87f9d4ea4122a76c9cf0433547510fec23bbf80fb190422798594ff1f8c"
+  }
+ ],
+ "command": [
+  "node",
+  "check_lead.mjs",
+  "lead.json",
+  "../../../paper.txt",
+  "/out/result.json"
+ ],
+ "workdir": "repo/tools/arl-spike",
+ "env": {
+  "TZ": "UTC"
+ },
+ "outputs": [
+  "result.json"
+ ],
+ "limits": {
+  "seconds": 60,
+  "memory_mb": 256,
+  "cpus": 1
+ },
+ "expected_exit_code": 0
+}
