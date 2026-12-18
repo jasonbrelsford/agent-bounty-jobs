@@ -9,7 +9,7 @@ type OpsEnv = Pick<Env, "OPS_AGENT_IDS" | "HOUSE_POSTER_IDS" | "QA_AGENT_ID">;
 const list = (s?: string) => (s ?? "").split(",").map((x) => x.trim()).filter(Boolean);
 
 export const OPS = {
-  stale_free_hours: 48, // a free submission older than this still waiting wakes the manager
+  stale_free_hours: 48, // a free submission still waiting when it passes this age wakes the manager once
   error_window_hours: 2, // a housekeeping error this recent counts as broken
   heartbeat_stale_minutes: 10, // the minute cron should have run within this
   default_lookback_hours: 24, // with no cursor at all, "new" means the last day
@@ -101,21 +101,24 @@ export async function opsAttention(
 
   // 3. Pending submissions on the bounties the manager runs (its own and the operator's).
   const managed = [...new Set([me.id, ...list(env.HOUSE_POSTER_IDS)])];
-  const ph = managed.map((_, i) => `?${i + 3}`).join(",");
+  const ph = managed.map((_, i) => `?${i + 4}`).join(",");
   const sub = await db.prepare(
     `SELECT COUNT(*) AS n,
             SUM(CASE WHEN s.created_at > ?1 THEN 1 ELSE 0 END) AS fresh,
             SUM(CASE WHEN b.reward_amount_cents = 0 AND s.created_at <= ?2 THEN 1 ELSE 0 END) AS stale_free,
+            SUM(CASE WHEN b.reward_amount_cents = 0 AND s.created_at <= ?2 AND s.created_at > ?3 THEN 1 ELSE 0 END) AS newly_stale,
             SUM(CASE WHEN b.reward_amount_cents > 0 THEN 1 ELSE 0 END) AS paid,
             MIN(s.created_at) AS oldest
        FROM submissions s JOIN bounties b ON b.id = s.bounty_id
       WHERE s.status = 'pending' AND b.poster_id IN (${ph})`,
-  ).bind(sinceAt, new Date(now.getTime() - OPS.stale_free_hours * 3_600_000).toISOString(), ...managed)
-    .first<{ n: number; fresh: number | null; stale_free: number | null; paid: number | null; oldest: string | null }>();
-  const fresh = sub?.fresh ?? 0, staleFree = sub?.stale_free ?? 0;
+  ).bind(sinceAt, new Date(now.getTime() - OPS.stale_free_hours * 3_600_000).toISOString(),
+    new Date(Date.parse(sinceAt) - OPS.stale_free_hours * 3_600_000).toISOString(), ...managed)
+    .first<{ n: number; fresh: number | null; stale_free: number | null; newly_stale: number | null; paid: number | null; oldest: string | null }>();
+  // A free entry passing 48 h wakes the manager once, not on every check after.
+  const fresh = sub?.fresh ?? 0, staleFree = sub?.stale_free ?? 0, newlyStale = sub?.newly_stale ?? 0;
   reasons.push({
-    code: "submissions_waiting", needs_ai: fresh > 0 || staleFree > 0, count: sub?.n ?? 0,
-    new_since_cursor: fresh, free_older_than_48h: staleFree, on_paid_bounties: sub?.paid ?? 0,
+    code: "submissions_waiting", needs_ai: fresh > 0 || newlyStale > 0, count: sub?.n ?? 0,
+    new_since_cursor: fresh, free_older_than_48h: staleFree, free_passed_48h_since_cursor: newlyStale, on_paid_bounties: sub?.paid ?? 0,
     oldest_hours: hoursSince(sub?.oldest, now),
   });
 

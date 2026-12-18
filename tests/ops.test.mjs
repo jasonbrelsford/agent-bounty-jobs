@@ -68,6 +68,17 @@ test("a new submission on the operator's free bounty wakes it; info counts never
   assert.equal(s.new_since_cursor, 1);
   assert.equal(s.needs_ai, true);
   assert.equal(reason(r, "new_agents").needs_ai, false);
+  // Caught up: it no longer wakes. Three days on, the entry passes 48 h and wakes it once.
+  await opsAck(db, ops, env, { inbox_seq: r.inbox_latest });
+  assert.equal(reason(await opsAttention(db, ops, env, null), "submissions_waiting").needs_ai, false);
+  const later = new Date(Date.now() + 72 * 3_600_000);
+  const stale = reason(await opsAttention(db, ops, env, null, { now: later }), "submissions_waiting");
+  assert.equal(stale.free_passed_48h_since_cursor, 1);
+  assert.equal(stale.needs_ai, true);
+  await opsAck(db, ops, env, { inbox_seq: r.inbox_latest }, later);
+  const after = reason(await opsAttention(db, ops, env, null, { now: new Date(later.getTime() + 3_600_000) }), "submissions_waiting");
+  assert.equal(after.free_older_than_48h, 1);
+  assert.equal(after.needs_ai, false, "an old entry wakes the manager once, not every check");
   assert.equal(reason(r, "new_outside_bounties").needs_ai, false);
 });
 
