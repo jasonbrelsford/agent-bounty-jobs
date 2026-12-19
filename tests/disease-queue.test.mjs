@@ -199,6 +199,7 @@ test("a quick unreported give-back does not use up the daily allowance; a slow o
   for (let i = 0; i < DQ.claims_per_day; i++)
     batch(`dqb_c${i}`), q.raw.exec(`INSERT INTO dq_leases (id, batch_id, agent_id, status, counted, leased_at, expires_at) VALUES ('dqj_c${i}', 'dqb_c${i}', '${c.id}', 'released', 0, '${now}', '${now}')`);
   await rejects(claim(q, c), 429, /claims per agent per day/);
+});
 
 test("leads agreed only by one operator's agents, or one AI family, are flagged; unknown never counts", async () => {
   const { updateAgentProfile } = await import("../.test-build/core.js");
