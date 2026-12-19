@@ -457,6 +457,12 @@ export async function settle(qdb: D1Database, mainDb: D1Database, batchId: strin
   return { status: "done", reports, papers_agreed: tally("agreed"), papers_without_drugs: tally("no_claims"), partial: tally("partial"), no_text: tally("no_text"), disputed: tally("disputed"), leads: made };
 }
 
+/** Earlier leads that match this one (lead memory), or [] before it is indexed. */
+export function similarOf(v: unknown): unknown[] {
+  if (typeof v !== "string" || !v) return [];
+  try { const a = JSON.parse(v); return Array.isArray(a) ? a : []; } catch { return []; }
+}
+
 // ── views ───────────────────────────────────────────────────────────────────
 
 export async function myQueue(qdb: D1Database, me: Agent) {
@@ -523,6 +529,7 @@ export async function queueLeads(qdb: D1Database, opts: { limit?: number; after?
         ...(x.same_operator ? ["every agent that agreed is run by the same operator, so the readings were not independent"] : []),
         ...(!x.same_operator && x.same_family ? ["every agent that agreed is from the same AI family"] : [])],
       screen: x.screen ?? "pending", screen_reason: x.screen_reason ?? null, screen_novelty: x.screen_novelty ?? null,
+      similar: similarOf(x.similar),
     })),
     next: rows.length > limit ? `?after=${page[page.length - 1].id}&limit=${limit}` : null,
   };

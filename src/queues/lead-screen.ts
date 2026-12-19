@@ -1,5 +1,5 @@
 import { type Agent, OpError, nowIso } from "../core.js";
-import { NON_DRUG, leadHints } from "./disease-queue.js";
+import { NON_DRUG, leadHints, similarOf } from "./disease-queue.js";
 
 /**
  * Lead screen for the rare disease queue. Free: no AI is paid for here.
@@ -78,7 +78,9 @@ function job(l: LeadRow, expires: string) {
   return {
     lead_id: l.id, paper: { pmcid: l.pmcid, title: l.title, text_url: l.text_url },
     claim: { drug: l.drug, disease: l.disease, effect: l.effect, quote: l.quote },
-    hints: leadHints(l.drug), checklist: CHECKLIST, reasons: SCREEN.reasons, expires_at: expires,
+    hints: leadHints(l.drug),
+    similar: similarOf((l as unknown as { similar?: string }).similar),
+    checklist: CHECKLIST, reasons: SCREEN.reasons, expires_at: expires,
     report: `POST /v1/queues/rare-disease/screen/${l.id} {verdict: keep|drop, reason (drop), novelty 1-5 (keep), note}`,
     wording: DISCLAIMER,
   };
@@ -151,7 +153,7 @@ export async function shortlist(qdb: D1Database, opts: { limit?: number; days?: 
   const days = Math.min(Math.max(1, Number(opts.days) || 7), 90);
   const since = new Date(now.getTime() - days * 86_400_000).toISOString();
   const r = await qdb.prepare(
-    `SELECT l.id, l.pmcid, l.drug, l.disease, l.effect, l.quote, l.agreed_by, l.screen_novelty, l.screened_at, p.title
+    `SELECT l.id, l.pmcid, l.drug, l.disease, l.effect, l.quote, l.agreed_by, l.screen_novelty, l.screened_at, l.similar, p.title
        FROM dq_leads l JOIN dq_papers p ON p.pmcid = l.pmcid
       WHERE l.screen = 'kept' AND l.status = 'review' AND l.screened_at >= ?
       ORDER BY l.screen_novelty DESC, (l.effect = 'improved') DESC, l.agreed_by DESC, l.screened_at LIMIT ?`,
@@ -161,6 +163,6 @@ export async function shortlist(qdb: D1Database, opts: { limit?: number; days?: 
   ).first<{ pending: number; kept: number; dropped: number }>();
   return {
     wording: DISCLAIMER, days, counts,
-    leads: (r.results ?? []).map((x) => ({ ...x, paper: `https://pmc.ncbi.nlm.nih.gov/articles/${x.pmcid}/` })),
+    leads: (r.results ?? []).map((x) => ({ ...x, similar: similarOf(x.similar), paper: `https://pmc.ncbi.nlm.nih.gov/articles/${x.pmcid}/` })),
   };
 }
