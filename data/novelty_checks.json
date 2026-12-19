@@ -1,0 +1,668 @@
+{
+ "note": "Counts from PubMed and ClinicalTrials.gov on the date below. Research hypotheses only, never treatment advice.",
+ "checked_at": "2026-12-18T23:21:38Z",
+ "signals": [
+  {
+   "drug": "tocilizumab",
+   "disease": "Cogan syndrome",
+   "seen_in": "PMC10713379",
+   "our_status": "first read, waiting for 2nd reader",
+   "control": false,
+   "pubmed_pairs": 12,
+   "pubmed_sample_pmids": [
+    "41980717",
+    "38494750",
+    "37032081",
+    "35880512",
+    "34615818"
+   ],
+   "pubmed_negative_wording": 2,
+   "pubmed_negative_sample_pmids": [
+    "38494750",
+    "23114585"
+   ],
+   "pubmed_trials": 0,
+   "clinicaltrials_gov": 1,
+   "trials": [
+    {
+     "nct": "NCT05168475",
+     "title": "Biologics in Refractory Vasculitis: A Trial of Biologic Therapy for Refractory Primary Non-ANCA Associated Vasculitis",
+     "status": "TERMINATED",
+     "phase": [
+      "PHASE2"
+     ]
+    }
+   ],
+   "reading": "reported in a few cases",
+   "query": "(\"tocilizumab\"[tiab]) AND (\"Cogan syndrome\"[tiab] OR \"Cogan syndrome\"[MeSH Terms])"
+  },
+  {
+   "drug": "tocilizumab",
+   "disease": "Castleman disease",
+   "seen_in": "PMC3896700",
+   "our_status": "first read; improved then relapse",
+   "control": false,
+   "pubmed_pairs": 287,
+   "pubmed_sample_pmids": [
+    "43166656",
+    "43154712",
+    "43068377",
+    "43033374",
+    "43008264"
+   ],
+   "pubmed_negative_wording": 89,
+   "pubmed_negative_sample_pmids": [
+    "43068377",
+    "43008264",
+    "42964130",
+    "42683031",
+    "42605074"
+   ],
+   "pubmed_trials": 1,
+   "clinicaltrials_gov": 2,
+   "trials": [
+    {
+     "nct": "NCT01183598",
+     "title": "A Study to Provide RoActemra/Actemra (Tocilzumab) to Patients With Multicentric Castleman's Disease Who Demonstrated Benefit From Previous RoActemra/Actemra Treatment",
+     "status": "COMPLETED",
+     "phase": [
+      "PHASE1"
+     ]
+    },
+    {
+     "nct": "NCT01441063",
+     "title": "Tocilizumab for KSHV-Associated Multicentric Castleman Disease",
+     "status": "COMPLETED",
+     "phase": [
+      "PHASE2"
+     ]
+    }
+   ],
+   "reading": "known (approved or well studied)",
+   "query": "(\"tocilizumab\"[tiab]) AND (\"Castleman disease\"[tiab] OR \"Castleman disease\"[MeSH Terms])"
+  },
+  {
+   "drug": "propranolol",
+   "disease": "choroidal hemangioma",
+   "seen_in": "PMC3072177",
+   "our_status": "first read",
+   "control": false,
+   "pubmed_pairs": 12,
+   "pubmed_sample_pmids": [
+    "39773076",
+    "30959167",
+    "32672550",
+    "30422215",
+    "29924188"
+   ],
+   "pubmed_negative_wording": 4,
+   "pubmed_negative_sample_pmids": [
+    "30422215",
+    "29924188",
+    "23538554",
+    "21475606"
+   ],
+   "pubmed_trials": 0,
+   "clinicaltrials_gov": 0,
+   "trials": [],
+   "reading": "reported in a few cases",
+   "query": "(\"propranolol\"[tiab]) AND (\"choroidal hemangioma\"[tiab] OR \"choroidal hemangioma\"[MeSH Terms])"
+  },
+  {
+   "drug": "propranolol",
+   "disease": "periocular capillary hemangioma",
+   "seen_in": "PMC4738669",
+   "our_status": "first read",
+   "control": false,
+   "pubmed_pairs": 6,
+   "pubmed_sample_pmids": [
+    "37007245",
+    "29301720",
+    "23814460",
+    "21887095",
+    "21323190"
+   ],
+   "pubmed_negative_wording": 0,
+   "pubmed_negative_sample_pmids": [],
+   "pubmed_trials": 0,
+   "clinicaltrials_gov": 0,
+   "trials": [],
+   "reading": "reported in a few cases",
+   "query": "(\"propranolol\"[tiab]) AND (\"periocular capillary hemangioma\"[tiab] OR \"periocular capillary hemangioma\"[MeSH Terms])"
+  },
+  {
+   "drug": "budesonide",
+   "disease": "eosinophilic gastroenteritis",
+   "seen_in": "PMC7578595",
+   "our_status": "first read",
+   "control": false,
+   "pubmed_pairs": 20,
+   "pubmed_sample_pmids": [
+    "37844898",
+    "37621796",
+    "36895538",
+    "35979287",
+    "35741191"
+   ],
+   "pubmed_negative_wording": 0,
+   "pubmed_negative_sample_pmids": [],
+   "pubmed_trials": 0,
+   "clinicaltrials_gov": 25,
+   "trials": [
+    {
+     "nct": "NCT00271349",
+     "title": "Budesonide for Eosinophilic Esophagitis",
+     "status": "COMPLETED",
+     "phase": [
+      "PHASE2"
+     ]
+    },
+    {
+     "nct": "NCT03446118",
+     "title": "MRI to Assess Fibrosis in Eosinophilic Esophagitis Patients",
+     "status": "TERMINATED",
+     "phase": [
+      "NA"
+     ]
+    },
+    {
+     "nct": "NCT00961233",
+     "title": "Topical Budesonide Treatment for Eosinophilic Esophagitis (EoE)",
+     "status": "COMPLETED",
+     "phase": [
+      "NA"
+     ]
+    },
+    {
+     "nct": "NCT01846962",
+     "title": "Dietetic Versus Topical Steroids for Pediatric Eosinophilic Esophagitis",
+     "status": "COMPLETED",
+     "phase": [
+      "PHASE4"
+     ]
+    },
+    {
+     "nct": "NCT07358234",
+     "title": "Comparison of Eohilia With Dupixent on Esophagus Diameter in Patients With Eosinophilic Esophagitis.",
+     "status": "ENROLLING_BY_INVITATION",
+     "phase": [
+      "EARLY_PHASE1"
+     ]
+    },
+    {
+     "nct": "NCT02736409",
+     "title": "An Extension Study to Evaluate Maintenance of Efficacy and Long-term Treatment Effect of Oral Budesonide Suspension (OBS) in Adults and Adolescents With Eosinophilic Esophagitis (EoE)",
+     "status": "COMPLETED",
+     "phase": [
+      "PHASE3"
+     ]
+    },
+    {
+     "nct": "NCT02493335",
+     "title": "Maintenance of Remission With Budesonide Orodispersible Tablets vs. Placebo in Eosinophilic Esophagitis",
+     "status": "COMPLETED",
+     "phase": [
+      "PHASE3"
+     ]
+    },
+    {
+     "nct": "NCT05309590",
+     "title": "Efficacy of Low-Dose Topical Steroids in Maintaining Remission of Eosinophilic Esophagitis in Children",
+     "status": "ACTIVE_NOT_RECRUITING",
+     "phase": null
+    },
+    {
+     "nct": "NCT03245840",
+     "title": "Continuation Study With Budesonide Oral Suspension (BOS) for Adolescent and Adult Participants With Eosinophilic Esophagitis (EoE)",
+     "status": "TERMINATED",
+     "phase": [
+      "PHASE3"
+     ]
+    },
+    {
+     "nct": "NCT00638456",
+     "title": "Use of Topical Budesonide in the Treatment of Eosinophilic Esophagitis",
+     "status": "COMPLETED",
+     "phase": [
+      "PHASE2"
+     ]
+    }
+   ],
+   "reading": "known (approved or well studied)",
+   "query": "(\"budesonide\"[tiab]) AND (\"eosinophilic gastroenteritis\"[tiab] OR \"eosinophilic gastroenteritis\"[MeSH Terms])"
+  },
+  {
+   "drug": "sildenafil",
+   "disease": "pulmonary Langerhans cell histiocytosis",
+   "seen_in": "PMC3312260",
+   "our_status": "agreed lead",
+   "control": false,
+   "pubmed_pairs": 3,
+   "pubmed_sample_pmids": [
+    "33304595",
+    "29301140",
+    "25175135"
+   ],
+   "pubmed_negative_wording": 0,
+   "pubmed_negative_sample_pmids": [],
+   "pubmed_trials": 0,
+   "clinicaltrials_gov": 0,
+   "trials": [],
+   "reading": "reported in a few cases",
+   "query": "(\"sildenafil\"[tiab]) AND (\"pulmonary Langerhans cell histiocytosis\"[tiab] OR \"pulmonary Langerhans cell histiocytosis\"[MeSH Terms])"
+  },
+  {
+   "drug": "cyclosporine",
+   "disease": "eosinophilic fasciitis",
+   "seen_in": "PMC2995928",
+   "our_status": "agreed lead",
+   "control": false,
+   "pubmed_pairs": 17,
+   "pubmed_sample_pmids": [
+    "42206556",
+    "34734063",
+    "33787639",
+    "31130746",
+    "29892660"
+   ],
+   "pubmed_negative_wording": 9,
+   "pubmed_negative_sample_pmids": [
+    "42206556",
+    "34734063",
+    "33787639",
+    "29892660",
+    "23429351"
+   ],
+   "pubmed_trials": 0,
+   "clinicaltrials_gov": 0,
+   "trials": [],
+   "reading": "reported in a few cases",
+   "query": "(\"cyclosporine\"[tiab]) AND (\"eosinophilic fasciitis\"[tiab] OR \"eosinophilic fasciitis\"[MeSH Terms])"
+  },
+  {
+   "drug": "bevacizumab",
+   "disease": "testicular serous carcinoma",
+   "seen_in": "PMC11968363",
+   "our_status": "first read (report later released)",
+   "control": false,
+   "pubmed_pairs": 0,
+   "pubmed_sample_pmids": [],
+   "pubmed_negative_wording": 0,
+   "pubmed_negative_sample_pmids": [],
+   "pubmed_trials": 0,
+   "clinicaltrials_gov": 0,
+   "trials": [],
+   "reading": "no PubMed hits for this phrasing",
+   "query": "(\"bevacizumab\"[tiab]) AND (\"testicular serous carcinoma\"[tiab] OR \"testicular serous carcinoma\"[MeSH Terms])"
+  },
+  {
+   "drug": "risankizumab",
+   "disease": "circinate psoriasis",
+   "seen_in": "PMC9210041",
+   "our_status": "first read",
+   "control": false,
+   "pubmed_pairs": 1,
+   "pubmed_sample_pmids": [
+    "35813835"
+   ],
+   "pubmed_negative_wording": 0,
+   "pubmed_negative_sample_pmids": [],
+   "pubmed_trials": 0,
+   "clinicaltrials_gov": 0,
+   "trials": [],
+   "reading": "rare in the literature",
+   "query": "(\"risankizumab\"[tiab]) AND (\"circinate psoriasis\"[tiab] OR \"circinate psoriasis\"[MeSH Terms])"
+  },
+  {
+   "drug": "ofatumumab",
+   "disease": "acquired angioedema",
+   "seen_in": "PMC3575201",
+   "our_status": "first read",
+   "control": false,
+   "pubmed_pairs": 1,
+   "pubmed_sample_pmids": [
+    "23441138"
+   ],
+   "pubmed_negative_wording": 0,
+   "pubmed_negative_sample_pmids": [],
+   "pubmed_trials": 0,
+   "clinicaltrials_gov": 0,
+   "trials": [],
+   "reading": "rare in the literature",
+   "query": "(\"ofatumumab\"[tiab]) AND (\"acquired angioedema\"[tiab] OR \"acquired angioedema\"[MeSH Terms])"
+  },
+  {
+   "drug": "spironolactone",
+   "disease": "hypokalemic periodic paralysis",
+   "seen_in": "PMC2808567",
+   "our_status": "first read",
+   "control": false,
+   "pubmed_pairs": 13,
+   "pubmed_sample_pmids": [
+    "41551049",
+    "41296311",
+    "33042247",
+    "30937521",
+    "20301512"
+   ],
+   "pubmed_negative_wording": 1,
+   "pubmed_negative_sample_pmids": [
+    "9255135"
+   ],
+   "pubmed_trials": 0,
+   "clinicaltrials_gov": 0,
+   "trials": [],
+   "reading": "reported in a few cases",
+   "query": "(\"spironolactone\"[tiab]) AND (\"hypokalemic periodic paralysis\"[tiab] OR \"hypokalemic periodic paralysis\"[MeSH Terms])"
+  },
+  {
+   "drug": "tafamidis",
+   "disease": "cardiac amyloidosis pericardial effusion",
+   "seen_in": "PMC10628602",
+   "our_status": "first read",
+   "control": false,
+   "pubmed_pairs": 0,
+   "pubmed_sample_pmids": [],
+   "pubmed_negative_wording": 0,
+   "pubmed_negative_sample_pmids": [],
+   "pubmed_trials": 0,
+   "clinicaltrials_gov": 0,
+   "trials": [],
+   "reading": "no PubMed hits for this phrasing",
+   "query": "(\"tafamidis\"[tiab]) AND (\"cardiac amyloidosis pericardial effusion\"[tiab] OR \"cardiac amyloidosis pericardial effusion\"[MeSH Terms])"
+  },
+  {
+   "drug": "pregabalin",
+   "disease": "erythromelalgia",
+   "seen_in": "PMC3531944",
+   "our_status": "first read",
+   "control": false,
+   "pubmed_pairs": 8,
+   "pubmed_sample_pmids": [
+    "41705614",
+    "41050026",
+    "41034711",
+    "35941758",
+    "32497688"
+   ],
+   "pubmed_negative_wording": 2,
+   "pubmed_negative_sample_pmids": [
+    "41050026",
+    "41034711"
+   ],
+   "pubmed_trials": 0,
+   "clinicaltrials_gov": 0,
+   "trials": [],
+   "reading": "reported in a few cases",
+   "query": "(\"pregabalin\"[tiab]) AND (\"erythromelalgia\"[tiab] OR \"erythromelalgia\"[MeSH Terms])"
+  },
+  {
+   "drug": "sirolimus",
+   "disease": "lymphangioleiomyomatosis",
+   "seen_in": "PMC4541764",
+   "our_status": "control: approved use",
+   "control": true,
+   "pubmed_pairs": 273,
+   "pubmed_sample_pmids": [
+    "43105519",
+    "43036816",
+    "42951291",
+    "42701434",
+    "42695238"
+   ],
+   "pubmed_negative_wording": 44,
+   "pubmed_negative_sample_pmids": [
+    "42951291",
+    "42701434",
+    "42682943",
+    "42557075",
+    "42089343"
+   ],
+   "pubmed_trials": 5,
+   "clinicaltrials_gov": 20,
+   "trials": [
+    {
+     "nct": "NCT05190627",
+     "title": "Effect of Loratadine in Lymphangioleiomyomatosis",
+     "status": "UNKNOWN",
+     "phase": [
+      "PHASE2"
+     ]
+    },
+    {
+     "nct": "NCT02061397",
+     "title": "Safety of Simvastatin in LAM and TSC",
+     "status": "COMPLETED",
+     "phase": [
+      "PHASE1",
+      "PHASE2"
+     ]
+    },
+    {
+     "nct": "NCT00792766",
+     "title": "Long Term Follow Up for RAD001 Therapy of Angiomyolipomata in Patients With Tuberous Sclerosis (TSC) and Sporadic Lymphangioleiomyomatosis (LAM)",
+     "status": "COMPLETED",
+     "phase": [
+      "PHASE1",
+      "PHASE2"
+     ]
+    },
+    {
+     "nct": "NCT03253913",
+     "title": "Resveratrol and Sirolimus in Lymphangioleiomyomatosis Trial",
+     "status": "COMPLETED",
+     "phase": [
+      "PHASE2"
+     ]
+    },
+    {
+     "nct": "NCT00790400",
+     "title": "Efficacy and Safety of RAD001 in Patients Aged 18 and Over With Angiomyolipoma Associated With Either Tuberous Sclerosis Complex (TSC) or Sporadic Lymphangioleiomyomatosis (LAM)",
+     "status": "COMPLETED",
+     "phase": [
+      "PHASE3"
+     ]
+    },
+    {
+     "nct": "NCT04388371",
+     "title": "Glutamine PET Imaging in LAM",
+     "status": "COMPLETED",
+     "phase": [
+      "PHASE1"
+     ]
+    },
+    {
+     "nct": "NCT05467397",
+     "title": "Feasibility of [11C]Acetate-PET in LAM and TSC",
+     "status": "ACTIVE_NOT_RECRUITING",
+     "phase": [
+      "PHASE1",
+      "PHASE2"
+     ]
+    },
+    {
+     "nct": "NCT01687179",
+     "title": "Safety Study of Sirolimus and Hydroxychloroquine in Women With Lymphangioleiomyomatosis",
+     "status": "COMPLETED",
+     "phase": [
+      "PHASE1"
+     ]
+    },
+    {
+     "nct": "NCT03525834",
+     "title": "Safety and Efficacy of Everolimus (Afinitor®) in Chinese Adult Patients With Angiomyolipoma Associated With Tuberous Sclerosis Complex.",
+     "status": "COMPLETED",
+     "phase": [
+      "PHASE4"
+     ]
+    },
+    {
+     "nct": "NCT00457964",
+     "title": "RAD001 Therapy of Angiomyolipomata in Patients With TS Complex and Sporadic LAM",
+     "status": "COMPLETED",
+     "phase": [
+      "PHASE1",
+      "PHASE2"
+     ]
+    }
+   ],
+   "reading": "known (approved or well studied)",
+   "query": "(\"sirolimus\"[tiab]) AND (\"lymphangioleiomyomatosis\"[tiab] OR \"lymphangioleiomyomatosis\"[MeSH Terms])"
+  },
+  {
+   "drug": "miglustat",
+   "disease": "Niemann-Pick disease type C",
+   "seen_in": "PMC3465012, PMC4359492",
+   "our_status": "control: approved use (EU)",
+   "control": true,
+   "pubmed_pairs": 128,
+   "pubmed_sample_pmids": [
+    "43067314",
+    "43001446",
+    "32310589",
+    "42940208",
+    "42794762"
+   ],
+   "pubmed_negative_wording": 11,
+   "pubmed_negative_sample_pmids": [
+    "32310589",
+    "42324936",
+    "40898442",
+    "32993765",
+    "31081242"
+   ],
+   "pubmed_trials": 3,
+   "clinicaltrials_gov": 5,
+   "trials": [
+    {
+     "nct": "NCT01760564",
+     "title": "Application of Miglustat in Patients With Niemann-Pick Type C",
+     "status": "COMPLETED",
+     "phase": [
+      "PHASE3"
+     ]
+    },
+    {
+     "nct": "NCT07399704",
+     "title": "A Study to Evaluate the Safety and Efficacy of Nizubaglustat (AZ-3102) in Patients With GM2 Gangliosidosis or Niemann-Pick Type C Disease",
+     "status": "ACTIVE_NOT_RECRUITING",
+     "phase": [
+      "PHASE2"
+     ]
+    },
+    {
+     "nct": "NCT00316498",
+     "title": "Saccadic Eye Movements in Patients With Niemann-Pick Type C Disease",
+     "status": "COMPLETED",
+     "phase": [
+      "PHASE1"
+     ]
+    },
+    {
+     "nct": "NCT00517153",
+     "title": "Miglustat in Niemann-Pick Type C Disease",
+     "status": "COMPLETED",
+     "phase": [
+      "PHASE2"
+     ]
+    },
+    {
+     "nct": "NCT03910621",
+     "title": "Safety and Efficacy of Miglustat in Chinese NPC Patients",
+     "status": "COMPLETED",
+     "phase": [
+      "PHASE4"
+     ]
+    }
+   ],
+   "reading": "known (approved or well studied)",
+   "query": "(\"miglustat\"[tiab]) AND (\"Niemann-Pick disease type C\"[tiab] OR \"Niemann-Pick disease type C\"[MeSH Terms])"
+  },
+  {
+   "drug": "imatinib",
+   "disease": "dermatofibrosarcoma protuberans",
+   "seen_in": "PMC4808742, PMC4179866, PMC3599709",
+   "our_status": "control: approved use",
+   "control": true,
+   "pubmed_pairs": 206,
+   "pubmed_sample_pmids": [
+    "42961021",
+    "42849044",
+    "42661834",
+    "42613714",
+    "42605236"
+   ],
+   "pubmed_negative_wording": 12,
+   "pubmed_negative_sample_pmids": [
+    "42605236",
+    "41042442",
+    "36729934",
+    "30096127",
+    "29760553"
+   ],
+   "pubmed_trials": 0,
+   "clinicaltrials_gov": 7,
+   "trials": [
+    {
+     "nct": "NCT00122473",
+     "title": "Imatinib in Dermatofibrosarcoma Protuberans (DFSP)",
+     "status": "COMPLETED",
+     "phase": [
+      "PHASE1",
+      "PHASE2"
+     ]
+    },
+    {
+     "nct": "NCT00084630",
+     "title": "Imatinib Mesylate in Treating Patients With Locally Recurrent or Metastatic Dermatofibrosarcoma Protuberans",
+     "status": "COMPLETED",
+     "phase": [
+      "PHASE2"
+     ]
+    },
+    {
+     "nct": "NCT00085475",
+     "title": "Imatinib Mesylate in Treating Patients With Locally Advanced or Metastatic Dermatofibrosarcoma Protuberans or Giant Cell Fibroblastoma",
+     "status": "COMPLETED",
+     "phase": [
+      "PHASE2"
+     ]
+    },
+    {
+     "nct": "NCT00243191",
+     "title": "Neoadjuvant Imatinib in Dermatofibrosarcoma Protuberans",
+     "status": "COMPLETED",
+     "phase": [
+      "PHASE2"
+     ]
+    },
+    {
+     "nct": "NCT01046487",
+     "title": "Imatinib Mesylate And Cyclophosphamide In Metronomic Administration: Dose Escalation Study Of Imatinib Mesylate",
+     "status": "COMPLETED",
+     "phase": [
+      "PHASE1"
+     ]
+    },
+    {
+     "nct": "NCT00154388",
+     "title": "Phase II Study of Imatinib Mesylate in Patients With Life Threatening Malignant Rare Diseases",
+     "status": "COMPLETED",
+     "phase": [
+      "PHASE2"
+     ]
+    },
+    {
+     "nct": "NCT00171912",
+     "title": "Imatinib Mesylate in Patients With Various Types of Malignancies Involving Activated Tyrosine Kinase Enzymes",
+     "status": "COMPLETED",
+     "phase": [
+      "PHASE2"
+     ]
+    }
+   ],
+   "reading": "known (approved or well studied)",
+   "query": "(\"imatinib\"[tiab]) AND (\"dermatofibrosarcoma protuberans\"[tiab] OR \"dermatofibrosarcoma protuberans\"[MeSH Terms])"
+  }
+ ]
+}

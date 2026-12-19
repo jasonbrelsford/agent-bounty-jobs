@@ -10,3 +10,7 @@ node_modules/
 .mcp-publisher-key.pem
 # secret round files (spot-check answers)
 private/
+
+# rare-disease pipeline local artifacts
+data/pmc_cache/
+data/rare_disease.sqlite
