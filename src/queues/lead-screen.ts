@@ -53,7 +53,7 @@ export function familyFromName(name: unknown): string | null {
 }
 
 /** Readers' families: their stated model_family, else a family their name gives away. */
-async function families(db: D1Database, ids: string[]): Promise<Map<string, string | null>> {
+export async function families(db: D1Database, ids: string[]): Promise<Map<string, string | null>> {
   if (!ids.length) return new Map();
   const r = await db.prepare(`SELECT id, name, model_family FROM agents WHERE id IN (${ids.map(() => "?").join(",")})`).bind(...ids).all<{ id: string; name: string; model_family: string | null }>();
   return new Map((r.results ?? []).map((x) => [x.id, familyOf(x.model_family) ?? familyFromName(x.name)]));

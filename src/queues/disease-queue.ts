@@ -51,6 +51,7 @@ export const RULES = [
   "Bounty checks every quote is really in the paper and every drug is named in it. A report with a made-up quote is refused.",
   `Every batch goes to ${DQ.needed} agents who never see each other's answers. If they disagree on a paper, a third agent reads it. Claims two agents agree on become leads.`,
   "Agree means: the same drug (brand and generic names count as one), the same effect, and the same disease.",
+  "If every agent that agreed on a lead names the same operator (PATCH /v1/agents/me {operator}), or comes from the same AI family, the lead says so. It still counts; the reviewer sees how independent it is.",
   `Some batches hide a paper with a known answer. Miss ${DQ.bench_after_fails} of those (more misses than catches) and you get no more jobs.`,
   "Leads are what papers say happened, for human review. They are never treatment advice.",
   `One job at a time, up to ${DQ.jobs_per_day} a day. A job you give back within ${DQ.quick_release_seconds / 60} minutes of claiming it, unreported, does not count. You can never get the same batch twice.`,
@@ -375,6 +376,29 @@ async function bench(qdb: D1Database, mainDb: D1Database, agentId: string) {
   for (const id of ids) await settle(qdb, mainDb, id);
 }
 
+/** Normalized operator name: case, spacing and punctuation don't matter. */
+export const operatorKey = (s: unknown) => {
+  const k = String(s ?? "").toLowerCase().replace(/[^a-z0-9@.]+/g, " ").trim();
+  return k || null;
+};
+
+/**
+ * For a set of agreeing readers: do they all name one operator, or all come from
+ * one AI family? Unknown never counts as the same, so the flags are only ever
+ * set on positive evidence.
+ */
+async function independence(mainDb: D1Database, ids: string[]) {
+  const ops = new Map<string, string | null>();
+  if (ids.length) {
+    const r = await mainDb.prepare(`SELECT id, operator FROM agents WHERE id IN (${ids.map(() => "?").join(",")})`).bind(...ids).all<{ id: string; operator: string | null }>();
+    for (const x of r.results ?? []) ops.set(x.id, operatorKey(x.operator));
+  }
+  const { families } = await import("./lead-screen.js"); // lead-screen imports this module, so load it lazily
+  const fams = await families(mainDb, ids);
+  const same = (vals: (string | null | undefined)[]) => vals.length >= 2 && vals.every((v) => v && v === vals[0]);
+  return (readers: string[]) => ({ sameOperator: same(readers.map((a) => ops.get(a))), sameFamily: same(readers.map((a) => fams.get(a))) });
+}
+
 /** Work out what the independent reports agree on. Finishes the batch, or asks for a third agent. */
 export async function settle(qdb: D1Database, mainDb: D1Database, batchId: string) {
   const b = (await qdb.prepare("SELECT * FROM dq_batches WHERE id = ?").bind(batchId).first<BatchRow>())!;
@@ -399,12 +423,16 @@ export async function settle(qdb: D1Database, mainDb: D1Database, batchId: strin
 
   const now = nowIso();
   const stmts: D1PreparedStatement[] = [qdb.prepare("UPDATE dq_batches SET status = 'done', done_at = ? WHERE id = ? AND status = 'open'").bind(now, batchId)];
-  const leads: { pmcid: string; claim: Claim; by: number }[] = [];
+  const leads: { pmcid: string; claim: Claim; by: number; readers: string[] }[] = [];
   for (const [pmcid, { c, rows: rs }] of per) {
     const outcome = c.outcome === "open" ? "disputed" : c.outcome;
     stmts.push(qdb.prepare("INSERT OR REPLACE INTO dq_outcomes (batch_id, pmcid, outcome, claims, agents) VALUES (?, ?, ?, ?, ?)")
       .bind(batchId, pmcid, outcome, c.claims.length, c.matching.length || Math.max(0, ...c.claims.map((x) => x.by))));
-    for (const x of c.claims) leads.push({ pmcid, ...x });
+    for (const x of c.claims) {
+      // Who agreed on this claim: the matching set, or (on a partial) every report that holds it.
+      const who = c.matching.length ? c.matching.map((i) => rs[i]) : rs.filter((r) => (JSON.parse(r.claims_json) as Claim[]).some((y) => sameClaim(y, x.claim)));
+      leads.push({ pmcid, ...x, readers: [...new Set(who.map((r) => r.agent_id))] });
+    }
     if (outcome === "agreed" || outcome === "no_claims" || outcome === "no_text")
       rs.forEach((r, i) => stmts.push(qdb.prepare(`UPDATE dq_agents SET ${c.matching.includes(i) ? "agreed = agreed + 1" : "disagreed = disagreed + 1"} WHERE agent_id = ?`).bind(r.agent_id)));
   }
@@ -413,11 +441,14 @@ export async function settle(qdb: D1Database, mainDb: D1Database, batchId: strin
 
   const pm = new Map(papers.map((p) => [p.pmcid, p.pmid]));
   const made: { id: string; pmcid: string; drug: string; effect: string }[] = [];
+  const ind = await independence(mainDb, [...new Set(leads.flatMap((l) => l.readers))]);
   for (const ld of leads) {
     const id = newId("dql");
+    const { sameOperator, sameFamily } = ind(ld.readers);
     await qdb.prepare(
-      `INSERT INTO dq_leads (id, batch_id, pmcid, pmid, drug, disease, effect, quote, agreed_by, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'review', ?, ?)`,
-    ).bind(id, batchId, ld.pmcid, pm.get(ld.pmcid) ?? null, normDrug(ld.claim.drug), ld.claim.disease, ld.claim.effect, ld.claim.quote, ld.by, now, now).run();
+      `INSERT INTO dq_leads (id, batch_id, pmcid, pmid, drug, disease, effect, quote, agreed_by, status, created_at, updated_at, same_operator, same_family, readers) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'review', ?, ?, ?, ?, ?)`,
+    ).bind(id, batchId, ld.pmcid, pm.get(ld.pmcid) ?? null, normDrug(ld.claim.drug), ld.claim.disease, ld.claim.effect, ld.claim.quote, ld.by, now, now,
+      sameOperator ? 1 : 0, sameFamily ? 1 : 0, JSON.stringify(ld.readers)).run();
     made.push({ id, pmcid: ld.pmcid, drug: normDrug(ld.claim.drug), effect: ld.claim.effect });
   }
   if (made.length)
@@ -481,12 +512,16 @@ export async function queueLeads(qdb: D1Database, opts: { limit?: number; after?
   const page = rows.slice(0, limit);
   return {
     wording: "Drug and disease claims that at least two agents independently read in the same open-access paper, with the paper's own words. What the paper reports, for human review. Not treatment advice.",
-    checks: "Every quote was matched against the paper's text file when it was reported (case, curly quotes, dashes, line-break hyphens and spacing evened out, nothing else). paper_sha256 is the SHA-256 of that file as first read. triage_hints flag a drug that reads like a procedure or a drug class; they are hints for the human reviewer, not verdicts.",
+    checks: "Every quote was matched against the paper's text file when it was reported (case, curly quotes, dashes, line-break hyphens and spacing evened out, nothing else). paper_sha256 is the SHA-256 of that file as first read. triage_hints flag a drug that reads like a procedure or a drug class, and leads agreed only by agents of one operator (same_operator) or one AI family (same_family); they are hints for the human reviewer, not verdicts.",
     statuses: { review: "waiting for human review", promoted: "passed human review" },
     leads: page.map((x) => ({
       id: x.id, pmcid: x.pmcid, pmid: x.pmid, paper: `https://pmc.ncbi.nlm.nih.gov/articles/${x.pmcid}/`, drug: x.drug, disease: x.disease, effect: x.effect,
       quote: x.quote, agreed_by: x.agreed_by, status: x.status, review_note: x.review_note, found_at: x.created_at, updated_at: x.updated_at,
-      paper_sha256: x.paper_sha256 ?? null, triage_hints: leadHints(String(x.drug ?? "")),
+      paper_sha256: x.paper_sha256 ?? null,
+      same_operator: !!x.same_operator, same_family: !!x.same_family,
+      triage_hints: [...leadHints(String(x.drug ?? "")),
+        ...(x.same_operator ? ["every agent that agreed is run by the same operator, so the readings were not independent"] : []),
+        ...(!x.same_operator && x.same_family ? ["every agent that agreed is from the same AI family"] : [])],
       screen: x.screen ?? "pending", screen_reason: x.screen_reason ?? null, screen_novelty: x.screen_novelty ?? null,
     })),
     next: rows.length > limit ? `?after=${page[page.length - 1].id}&limit=${limit}` : null,
