@@ -1,9 +1,33 @@
 {
+"mondo:5-fluorouracil-induced acute cardiotoxicity": {
+"mondo_id": null,
+"mondo_label": null,
+"mondo_note": "no MONDO match",
+"orphanet": null
+},
+"mondo:acanthamoeba-associated retinitis": {
+"mondo_id": null,
+"mondo_label": null,
+"mondo_note": "no MONDO match",
+"orphanet": null
+},
 "mondo:acquired hemophilia": {
 "mondo_id": "MONDO:0019139",
 "mondo_label": "acquired hemophilia",
 "mondo_note": null,
 "orphanet": "Orphanet:73274"
+},
+"mondo:acquired hemophilia a": {
+"mondo_id": "MONDO:0035735",
+"mondo_label": "acquired hemophilia A",
+"mondo_note": null,
+"orphanet": "Orphanet:599480"
+},
+"mondo:acquired thrombotic thrombocytopenic purpura": {
+"mondo_id": "MONDO:0019740",
+"mondo_label": "acquired thrombotic thrombocytopenic purpura",
+"mondo_note": null,
+"orphanet": "Orphanet:93585"
 },
 "mondo:acute adrenal crisis after orthopedic surgery for pathologic fracture": {
 "mondo_id": "MONDO:0019801",
@@ -35,6 +59,12 @@
 "mondo_note": null,
 "orphanet": "Orphanet:300903"
 },
+"mondo:alk-rearranged pulmonary pleomorphic carcinoma": {
+"mondo_id": null,
+"mondo_label": null,
+"mondo_note": "no MONDO match",
+"orphanet": null
+},
 "mondo:all-trans retinoic acid-induced pseudotumor cerebri": {
 "mondo_id": null,
 "mondo_label": null,
@@ -47,11 +77,53 @@
 "mondo_note": null,
 "orphanet": "Orphanet:284"
 },
+"mondo:anal canal adenocarcinoma with neuroendocrine features accompanying secondary extramammary paget disease": {
+"mondo_id": "MONDO:0002735",
+"mondo_label": "anal canal adenocarcinoma",
+"mondo_note": null,
+"orphanet": "Orphanet:424016"
+},
+"mondo:anaplastic thyroid cancer": {
+"mondo_id": "MONDO:0006468",
+"mondo_label": "thyroid gland undifferentiated (anaplastic) carcinoma",
+"mondo_note": "MONDO label words not all in the raw disease; check",
+"orphanet": "Orphanet:142"
+},
+"mondo:ankylosing spondylitis": {
+"mondo_id": "MONDO:0005306",
+"mondo_label": "ankylosing spondylitis",
+"mondo_note": null,
+"orphanet": "Orphanet:825"
+},
+"mondo:antisynthetase syndrome interstitial lung disease": {
+"mondo_id": "MONDO:0019344",
+"mondo_label": "antisynthetase syndrome",
+"mondo_note": null,
+"orphanet": "Orphanet:81"
+},
 "mondo:aortic dissection": {
 "mondo_id": "MONDO:0019625",
 "mondo_label": "familial thoracic aortic aneurysm and aortic dissection",
 "mondo_note": "MONDO label words not all in the raw disease; check",
 "orphanet": "Orphanet:91387"
+},
+"mondo:atypical hemolytic uremic syndrome": {
+"mondo_id": "MONDO:0009335",
+"mondo_label": "hemolytic uremic syndrome, atypical, susceptibility to, 1",
+"mondo_note": "MONDO label words not all in the raw disease; check",
+"orphanet": null
+},
+"mondo:atypical hemolytic uremic syndrome (postpartum thrombotic microangiopathy)": {
+"mondo_id": "MONDO:0009335",
+"mondo_label": "hemolytic uremic syndrome, atypical, susceptibility to, 1",
+"mondo_note": "MONDO label words not all in the raw disease; check",
+"orphanet": null
+},
+"mondo:atypical hemolytic uremic syndrome in pregnancy": {
+"mondo_id": "MONDO:0009335",
+"mondo_label": "hemolytic uremic syndrome, atypical, susceptibility to, 1",
+"mondo_note": "MONDO label words not all in the raw disease; check",
+"orphanet": null
 },
 "mondo:autoimmune hemolytic anemia": {
 "mondo_id": "MONDO:0020108",
@@ -59,10 +131,34 @@
 "mondo_note": null,
 "orphanet": "Orphanet:98375"
 },
+"mondo:autoimmune lymphoproliferative syndrome": {
+"mondo_id": "MONDO:1060330",
+"mondo_label": "autoimmune lymphoproliferative syndrome",
+"mondo_note": null,
+"orphanet": null
+},
+"mondo:autoimmune lymphoproliferative syndrome (alps)": {
+"mondo_id": "MONDO:1060330",
+"mondo_label": "autoimmune lymphoproliferative syndrome",
+"mondo_note": null,
+"orphanet": null
+},
+"mondo:b-cell prolymphocytic leukemia": {
+"mondo_id": "MONDO:0019461",
+"mondo_label": "B-cell prolymphocytic leukemia",
+"mondo_note": null,
+"orphanet": "Orphanet:86852"
+},
 "mondo:basidiobolomycosis": {
 "mondo_id": "MONDO:0000302",
 "mondo_label": "basidiobolomycosis",
 "mondo_note": null,
+"orphanet": null
+},
+"mondo:bcr-abl1-positive b-lymphoblastic lymphoma": {
+"mondo_id": null,
+"mondo_label": null,
+"mondo_note": "no MONDO match",
 "orphanet": null
 },
 "mondo:blue rubber bleb nevus syndrome": {
@@ -71,11 +167,23 @@
 "mondo_note": null,
 "orphanet": "Orphanet:1059"
 },
+"mondo:bradycardia-induced heart failure with preserved ejection fraction": {
+"mondo_id": null,
+"mondo_label": null,
+"mondo_note": "no MONDO match",
+"orphanet": null
+},
 "mondo:brevundimonas vesicularis infective endocarditis": {
 "mondo_id": null,
 "mondo_label": null,
 "mondo_note": "no MONDO match",
 "orphanet": null
+},
+"mondo:budd-chiari syndrome with inferior vena cava thrombosis": {
+"mondo_id": "MONDO:0010947",
+"mondo_label": "Budd-Chiari syndrome",
+"mondo_note": null,
+"orphanet": "Orphanet:131"
 },
 "mondo:cea-secreting adenocarcinoma arising in a tailgut cyst": {
 "mondo_id": null,
@@ -83,10 +191,22 @@
 "mondo_note": "no MONDO match",
 "orphanet": null
 },
+"mondo:central diabetes insipidus": {
+"mondo_id": "MONDO:0015790",
+"mondo_label": "central diabetes insipidus",
+"mondo_note": null,
+"orphanet": "Orphanet:178029"
+},
 "mondo:cerebral amyloid angiopathy-related inflammation": {
 "mondo_id": null,
 "mondo_label": null,
 "mondo_note": "no MONDO match",
+"orphanet": null
+},
+"mondo:cervical mesonephric adenocarcinoma": {
+"mondo_id": "MONDO:0003410",
+"mondo_label": "Wolffian duct adenocarcinoma",
+"mondo_note": "MONDO label words not all in the raw disease; check",
 "orphanet": null
 },
 "mondo:chronic necrotizing pulmonary aspergillosis with pleural invasion": {
@@ -100,6 +220,18 @@
 "mondo_label": "chylous ascites",
 "mondo_note": null,
 "orphanet": "Orphanet:1160"
+},
+"mondo:circinate generalized (lapi\u00e8re) psoriasis": {
+"mondo_id": null,
+"mondo_label": null,
+"mondo_note": "no MONDO match",
+"orphanet": null
+},
+"mondo:confluent and reticulated papillomatosis": {
+"mondo_id": "MONDO:0008188",
+"mondo_label": "papillomatosis, confluent and reticulated",
+"mondo_note": null,
+"orphanet": null
 },
 "mondo:congenital lipoid adrenal hyperplasia": {
 "mondo_id": "MONDO:0008725",
@@ -118,6 +250,36 @@
 "mondo_label": "infantile convulsions and choreoathetosis",
 "mondo_note": "MONDO label words not all in the raw disease; check",
 "orphanet": "Orphanet:31709"
+},
+"mondo:curvularia geniculata keratitis": {
+"mondo_id": null,
+"mondo_label": null,
+"mondo_note": "no MONDO match",
+"orphanet": null
+},
+"mondo:cutaneous polyarteritis nodosa": {
+"mondo_id": "MONDO:0018592",
+"mondo_label": "cutaneous polyarteritis nodosa",
+"mondo_note": null,
+"orphanet": "Orphanet:439729"
+},
+"mondo:darier\u2019s disease": {
+"mondo_id": "MONDO:0007417",
+"mondo_label": "Darier disease",
+"mondo_note": null,
+"orphanet": "Orphanet:218"
+},
+"mondo:delayed neurological sequelae of carbon monoxide intoxication": {
+"mondo_id": null,
+"mondo_label": null,
+"mondo_note": "no MONDO match",
+"orphanet": null
+},
+"mondo:diabetic striatopathy (hyperglycemic chorea/ballism)": {
+"mondo_id": null,
+"mondo_label": null,
+"mondo_note": "no MONDO match",
+"orphanet": null
 },
 "mondo:disseminated basidiobolomycosis": {
 "mondo_id": "MONDO:0045039",
@@ -143,6 +305,12 @@
 "mondo_note": "MONDO label words not all in the raw disease; check",
 "orphanet": "Orphanet:256"
 },
+"mondo:egfr-mutant lung adenocarcinoma with antisynthetase syndrome": {
+"mondo_id": null,
+"mondo_label": null,
+"mondo_note": "no MONDO match",
+"orphanet": null
+},
 "mondo:endogenous endophthalmitis": {
 "mondo_id": null,
 "mondo_label": null,
@@ -166,6 +334,30 @@
 "mondo_label": "eosinophilic gastroenteritis",
 "mondo_note": null,
 "orphanet": "Orphanet:2070"
+},
+"mondo:eosinophilic gastroenteritis-associated duodenal ulcer": {
+"mondo_id": null,
+"mondo_label": null,
+"mondo_note": "no MONDO match",
+"orphanet": null
+},
+"mondo:eosinophilic granulomatosis with polyangiitis": {
+"mondo_id": "MONDO:0015943",
+"mondo_label": "eosinophilic granulomatosis with polyangiitis",
+"mondo_note": null,
+"orphanet": "Orphanet:183"
+},
+"mondo:erdheim-chester disease": {
+"mondo_id": "MONDO:0018153",
+"mondo_label": "Erdheim-Chester disease",
+"mondo_note": null,
+"orphanet": "Orphanet:35687"
+},
+"mondo:erythrodermic psoriasis": {
+"mondo_id": "MONDO:0043233",
+"mondo_label": "exfoliative dermatitis",
+"mondo_note": "label shares no key word with the raw disease; check",
+"orphanet": null
 },
 "mondo:erythromelalgia": {
 "mondo_id": "MONDO:0016028",
@@ -197,11 +389,29 @@
 "mondo_note": "MONDO label words not all in the raw disease; check",
 "orphanet": null
 },
+"mondo:extrapulmonary pelvic lymphangioleiomyomatosis (lam)": {
+"mondo_id": null,
+"mondo_label": null,
+"mondo_note": "no MONDO match",
+"orphanet": null
+},
+"mondo:familial mediterranean fever (misdiagnosis)": {
+"mondo_id": "MONDO:0018088",
+"mondo_label": "familial Mediterranean fever",
+"mondo_note": null,
+"orphanet": "Orphanet:342"
+},
 "mondo:focal segmental glomerulosclerosis associated with aplastic anemia": {
 "mondo_id": "MONDO:0100313",
 "mondo_label": "focal segmental glomerulosclerosis",
 "mondo_note": null,
 "orphanet": null
+},
+"mondo:giant cell arteritis with chronic bronchitis": {
+"mondo_id": "MONDO:0008538",
+"mondo_label": "temporal arteritis",
+"mondo_note": "MONDO label words not all in the raw disease; check",
+"orphanet": "Orphanet:397"
 },
 "mondo:giant villous adenoma of rectum with secretory diarrhea and hypokalemia": {
 "mondo_id": null,
@@ -209,11 +419,23 @@
 "mondo_note": "no MONDO match",
 "orphanet": null
 },
+"mondo:granuloma faciale": {
+"mondo_id": "MONDO:0035879",
+"mondo_label": "granuloma faciale",
+"mondo_note": null,
+"orphanet": "Orphanet:615943"
+},
 "mondo:headache and neurological deficits with cerebrospinal fluid lymphocytosis (handl)": {
 "mondo_id": "MONDO:0005697",
 "mondo_label": "cerebral toxoplasmosis",
 "mondo_note": "label shares no key word with the raw disease; check",
 "orphanet": null
+},
+"mondo:hepatocellular carcinoma": {
+"mondo_id": "MONDO:0007256",
+"mondo_label": "hepatocellular carcinoma",
+"mondo_note": null,
+"orphanet": "Orphanet:88673"
 },
 "mondo:hereditary angioedema acute laryngeal attacks": {
 "mondo_id": null,
@@ -226,6 +448,12 @@
 "mondo_label": "hypereosinophilic syndrome",
 "mondo_note": null,
 "orphanet": "Orphanet:168956"
+},
+"mondo:idiopathic hypereosinophilic syndrome": {
+"mondo_id": "MONDO:0011895",
+"mondo_label": "idiopathic hypereosinophilic syndrome",
+"mondo_note": null,
+"orphanet": "Orphanet:3260"
 },
 "mondo:idiopathic hypertrophic cranial pachymeningitis": {
 "mondo_id": "MONDO:0018673",
@@ -243,6 +471,12 @@
 "mondo_id": null,
 "mondo_label": null,
 "mondo_note": "no MONDO match",
+"orphanet": null
+},
+"mondo:immune thrombocytopenia": {
+"mondo_id": "MONDO:0002048",
+"mondo_label": "thrombocytopenia due to immune destruction",
+"mondo_note": "MONDO label words not all in the raw disease; check",
 "orphanet": null
 },
 "mondo:infective endocarditis caused by brevundimonas vesicularis": {
@@ -269,6 +503,30 @@
 "mondo_note": "MONDO label words not all in the raw disease; check",
 "orphanet": "Orphanet:698036"
 },
+"mondo:irae enteritis": {
+"mondo_id": null,
+"mondo_label": null,
+"mondo_note": "no MONDO match",
+"orphanet": null
+},
+"mondo:isolated solar angioedema": {
+"mondo_id": null,
+"mondo_label": null,
+"mondo_note": "no MONDO match",
+"orphanet": null
+},
+"mondo:kleine-levin syndrome": {
+"mondo_id": "MONDO:0007863",
+"mondo_label": "Kleine-Levin syndrome",
+"mondo_note": null,
+"orphanet": "Orphanet:33543"
+},
+"mondo:large-vessel vasculitis associated with atypical cogan's syndrome": {
+"mondo_id": "MONDO:1016881",
+"mondo_label": "large thoracic vessel vascular rupture, non-human animal",
+"mondo_note": "MONDO label words not all in the raw disease; check",
+"orphanet": null
+},
 "mondo:laryngopyocele": {
 "mondo_id": null,
 "mondo_label": null,
@@ -287,11 +545,29 @@
 "mondo_note": null,
 "orphanet": "Orphanet:137839"
 },
+"mondo:leptomeningeal metastasis of nasopharyngeal carcinoma": {
+"mondo_id": null,
+"mondo_label": null,
+"mondo_note": "no MONDO match",
+"orphanet": null
+},
+"mondo:localized cutaneous lichen planus": {
+"mondo_id": null,
+"mondo_label": null,
+"mondo_note": "no MONDO match",
+"orphanet": null
+},
 "mondo:lupus anticoagulant-hypoprothrombinemia syndrome": {
 "mondo_id": null,
 "mondo_label": null,
 "mondo_note": "no MONDO match",
 "orphanet": null
+},
+"mondo:lymphomatoid papulosis type e": {
+"mondo_id": "MONDO:0017598",
+"mondo_label": "primary cutaneous anaplastic large cell lymphoma",
+"mondo_note": "label shares no key word with the raw disease; check",
+"orphanet": "Orphanet:300865"
 },
 "mondo:mastoiditis and gradenigo syndrome with anaerobic bacteria": {
 "mondo_id": null,
@@ -299,11 +575,23 @@
 "mondo_note": "no MONDO match",
 "orphanet": null
 },
+"mondo:membranous nephropathy associated with multicentric castleman\u2019s disease": {
+"mondo_id": "MONDO:0013860",
+"mondo_label": "idiopathic membranous glomerulonephritis",
+"mondo_note": "MONDO label words not all in the raw disease; check",
+"orphanet": "Orphanet:97560"
+},
 "mondo:midline carcinoma with brd4-nut fusion oncogene": {
 "mondo_id": "MONDO:0005563",
 "mondo_label": "nut midline carcinoma",
 "mondo_note": null,
 "orphanet": "Orphanet:443167"
+},
+"mondo:mismatch-repair-deficient pancreatic ductal adenocarcinoma": {
+"mondo_id": null,
+"mondo_label": null,
+"mondo_note": "no MONDO match",
+"orphanet": null
 },
 "mondo:nasopharyngeal carcinoma": {
 "mondo_id": "MONDO:0015459",
@@ -311,7 +599,31 @@
 "mondo_note": null,
 "orphanet": "Orphanet:150"
 },
+"mondo:osteomyelitis pubis": {
+"mondo_id": null,
+"mondo_label": null,
+"mondo_note": "no MONDO match",
+"orphanet": null
+},
+"mondo:ovarian-type serous adenocarcinoma of the testis": {
+"mondo_id": "MONDO:0002752",
+"mondo_label": "ovarian adenocarcinoma",
+"mondo_note": null,
+"orphanet": "Orphanet:213504"
+},
+"mondo:paclitaxel-induced leukopenia": {
+"mondo_id": null,
+"mondo_label": null,
+"mondo_note": "no MONDO match",
+"orphanet": null
+},
 "mondo:paraneoplastic cerebellar degeneration": {
+"mondo_id": "MONDO:0044877",
+"mondo_label": "paraneoplastic cerebellar degeneration",
+"mondo_note": null,
+"orphanet": "Orphanet:623626"
+},
+"mondo:paraneoplastic cerebellar degeneration with anti-yo antibody": {
 "mondo_id": "MONDO:0044877",
 "mondo_label": "paraneoplastic cerebellar degeneration",
 "mondo_note": null,
@@ -328,6 +640,18 @@
 "mondo_label": null,
 "mondo_note": "no MONDO match",
 "orphanet": null
+},
+"mondo:peripapillary pachychoroid syndrome": {
+"mondo_id": null,
+"mondo_label": null,
+"mondo_note": "no MONDO match",
+"orphanet": null
+},
+"mondo:persistent hiccups after covid-19": {
+"mondo_id": "MONDO:0018334",
+"mondo_label": "chronic hiccup",
+"mondo_note": null,
+"orphanet": "Orphanet:396"
 },
 "mondo:plasma cell granuloma of the lung": {
 "mondo_id": "MONDO:0006933",
@@ -371,6 +695,30 @@
 "mondo_note": "MONDO label words not all in the raw disease; check",
 "orphanet": null
 },
+"mondo:primary diffuse leptomeningeal melanomatosis": {
+"mondo_id": null,
+"mondo_label": null,
+"mondo_note": "no MONDO match",
+"orphanet": null
+},
+"mondo:primary malignant melanoma of the esophagus": {
+"mondo_id": "MONDO:0002988",
+"mondo_label": "cervix melanoma",
+"mondo_note": "MONDO label words not all in the raw disease; check",
+"orphanet": null
+},
+"mondo:primary squamous cell carcinoma of the orbit": {
+"mondo_id": "MONDO:0006056",
+"mondo_label": "squamous cell breast carcinoma",
+"mondo_note": "MONDO label words not all in the raw disease; check",
+"orphanet": null
+},
+"mondo:proliferative glomerulonephritis with monoclonal igg deposits": {
+"mondo_id": "MONDO:0003134",
+"mondo_label": "proliferative glomerulonephritis",
+"mondo_note": null,
+"orphanet": null
+},
 "mondo:pseudomonas aeruginosa pneumonia": {
 "mondo_id": "MONDO:0037398",
 "mondo_label": "pneumonia caused by pseudomonas aeruginosa infection",
@@ -381,6 +729,12 @@
 "mondo_id": null,
 "mondo_label": null,
 "mondo_note": "no MONDO match",
+"orphanet": null
+},
+"mondo:pulmonary artery aneurysm secondary to pulmonary hypertension": {
+"mondo_id": "MONDO:1013870",
+"mondo_label": "pulmonary artery aneurysm, non-human animal",
+"mondo_note": "MONDO label words not all in the raw disease; check",
 "orphanet": null
 },
 "mondo:pulmonary capillary hemangiomatosis": {
@@ -395,6 +749,12 @@
 "mondo_note": null,
 "orphanet": null
 },
+"mondo:pulmonary tumor thrombotic microangiopathy": {
+"mondo_id": null,
+"mondo_label": null,
+"mondo_note": "no MONDO match",
+"orphanet": null
+},
 "mondo:pure red cell aplasia secondary to splenic marginal zone lymphoma": {
 "mondo_id": "MONDO:0020338",
 "mondo_label": "adult pure red cell aplasia",
@@ -405,6 +765,18 @@
 "mondo_id": "MONDO:0400006",
 "mondo_label": "botryomycosis",
 "mondo_note": "label shares no key word with the raw disease; check",
+"orphanet": null
+},
+"mondo:refractory acquired thrombotic thrombocytopenic purpura": {
+"mondo_id": null,
+"mondo_label": null,
+"mondo_note": "no MONDO match",
+"orphanet": null
+},
+"mondo:refractory guillain-barr\u00e9 syndrome": {
+"mondo_id": null,
+"mondo_label": null,
+"mondo_note": "no MONDO match",
 "orphanet": null
 },
 "mondo:rhinoscleroma": {
@@ -418,6 +790,36 @@
 "mondo_label": "sinus histiocytosis with massive lymphadenopathy",
 "mondo_note": "MONDO label words not all in the raw disease; check",
 "orphanet": "Orphanet:158014"
+},
+"mondo:sapho syndrome": {
+"mondo_id": "MONDO:0019266",
+"mondo_label": "SAPHO syndrome",
+"mondo_note": null,
+"orphanet": "Orphanet:793"
+},
+"mondo:sapho syndrome (plantar pustules)": {
+"mondo_id": "MONDO:0019266",
+"mondo_label": "SAPHO syndrome",
+"mondo_note": null,
+"orphanet": "Orphanet:793"
+},
+"mondo:sapho syndrome and ulcerative colitis": {
+"mondo_id": null,
+"mondo_label": null,
+"mondo_note": "no MONDO match",
+"orphanet": null
+},
+"mondo:sapho syndrome with ankylosing spondylitis": {
+"mondo_id": "MONDO:0019266",
+"mondo_label": "SAPHO syndrome",
+"mondo_note": null,
+"orphanet": "Orphanet:793"
+},
+"mondo:sapho syndrome with ulcerative colitis": {
+"mondo_id": "MONDO:0019266",
+"mondo_label": "SAPHO syndrome",
+"mondo_note": null,
+"orphanet": "Orphanet:793"
 },
 "mondo:secondary tuberculosis of breast": {
 "mondo_id": null,
@@ -461,11 +863,23 @@
 "mondo_note": null,
 "orphanet": "Orphanet:83601"
 },
+"mondo:sub-internal limiting membrane hemorrhage": {
+"mondo_id": null,
+"mondo_label": null,
+"mondo_note": "no MONDO match",
+"orphanet": null
+},
 "mondo:systemic capillary leak syndrome secondary to alk-negative anaplastic large cell lymphoma": {
 "mondo_id": "MONDO:0001956",
 "mondo_label": "capillary leak syndrome",
 "mondo_note": null,
 "orphanet": "Orphanet:188"
+},
+"mondo:systemic lupus erythematosus perimyocarditis": {
+"mondo_id": null,
+"mondo_label": null,
+"mondo_note": "no MONDO match",
+"orphanet": null
 },
 "mondo:systemic sclerosis": {
 "mondo_id": "MONDO:0005100",
@@ -485,6 +899,12 @@
 "mondo_note": null,
 "orphanet": "Orphanet:49827"
 },
+"mondo:thoracic disc herniation": {
+"mondo_id": null,
+"mondo_label": null,
+"mondo_note": "no MONDO match",
+"orphanet": null
+},
 "mondo:thrombosis of the dorsal vein of the penis (mondor disease)": {
 "mondo_id": "MONDO:0019431",
 "mondo_label": "primitive portal vein thrombosis",
@@ -503,7 +923,19 @@
 "mondo_note": null,
 "orphanet": "Orphanet:221091"
 },
+"mondo:tuberculosis-related cerebral venous sinus thrombosis and pulmonary thromboembolism": {
+"mondo_id": null,
+"mondo_label": null,
+"mondo_note": "no MONDO match",
+"orphanet": null
+},
 "mondo:tuberculous constrictive pericarditis": {
+"mondo_id": null,
+"mondo_label": null,
+"mondo_note": "no MONDO match",
+"orphanet": null
+},
+"mondo:tuberous sclerosis complex-associated hemihypertrophy": {
 "mondo_id": null,
 "mondo_label": null,
 "mondo_note": "no MONDO match",
@@ -515,11 +947,35 @@
 "mondo_note": null,
 "orphanet": "Orphanet:91500"
 },
+"mondo:type b insulin resistance syndrome": {
+"mondo_id": "MONDO:0016464",
+"mondo_label": "insulin-resistance syndrome type B",
+"mondo_note": null,
+"orphanet": "Orphanet:2298"
+},
+"mondo:type b insulin resistance syndrome with scleroderma": {
+"mondo_id": "MONDO:0016464",
+"mondo_label": "insulin-resistance syndrome type B",
+"mondo_note": null,
+"orphanet": "Orphanet:2298"
+},
 "mondo:vulvar melanoma": {
 "mondo_id": "MONDO:0002205",
 "mondo_label": "vulvar melanoma",
 "mondo_note": null,
 "orphanet": null
+},
+"mondo:wells syndrome": {
+"mondo_id": "MONDO:0019547",
+"mondo_label": "Wells syndrome",
+"mondo_note": null,
+"orphanet": "Orphanet:901"
+},
+"mondo:wilson disease (presumed; actually huppke\u2013brendel syndrome)": {
+"mondo_id": "MONDO:0010200",
+"mondo_label": "Wilson disease",
+"mondo_note": null,
+"orphanet": "Orphanet:905"
 },
 "mondo:xanthoma of bone with hypercholesterolemia and hypertriglyceridemia": {
 "mondo_id": "MONDO:0020517",
@@ -527,17 +983,35 @@
 "mondo_note": "label shares no key word with the raw disease; check",
 "orphanet": "Orphanet:99871"
 },
+"mondo:yersinia enterocolitica prosthetic joint septic arthritis": {
+"mondo_id": null,
+"mondo_label": null,
+"mondo_note": "no MONDO match",
+"orphanet": null
+},
 "rx:5 fluorouracil": {
 "rx_note": null,
 "rx_score": 92.3,
 "rxcui": "4492",
 "rxnorm_name": "fluorouracil"
 },
+"rx:6 mercaptopurine": {
+"rx_note": null,
+"rx_score": 93.3,
+"rxcui": "103",
+"rxnorm_name": "mercaptopurine"
+},
 "rx:acetazolamide": {
 "rx_note": null,
 "rx_score": 100.0,
 "rxcui": "167",
 "rxnorm_name": "acetazolamide"
+},
+"rx:adalimumab": {
+"rx_note": null,
+"rx_score": 100.0,
+"rxcui": "327361",
+"rxnorm_name": "adalimumab"
 },
 "rx:adriamycin": {
 "rx_note": "name differs from the RxNorm ingredient; check",
@@ -605,11 +1079,41 @@
 "rxcui": "1191",
 "rxnorm_name": "aspirin"
 },
+"rx:atezolizumab": {
+"rx_note": null,
+"rx_score": 100.0,
+"rxcui": "1792776",
+"rxnorm_name": "atezolizumab"
+},
 "rx:azathioprine": {
 "rx_note": null,
 "rx_score": 100.0,
 "rxcui": "1256",
 "rxnorm_name": "azathioprine"
+},
+"rx:bendamustine": {
+"rx_note": null,
+"rx_score": 100.0,
+"rxcui": "134547",
+"rxnorm_name": "bendamustine"
+},
+"rx:benralizumab": {
+"rx_note": null,
+"rx_score": 100.0,
+"rxcui": "1989100",
+"rxnorm_name": "benralizumab"
+},
+"rx:beraprost": {
+"rx_note": "no RxNorm match",
+"rx_score": null,
+"rxcui": null,
+"rxnorm_name": null
+},
+"rx:betamethasone dipropionate": {
+"rx_note": null,
+"rx_score": 100.0,
+"rxcui": "19254",
+"rxnorm_name": "betamethasone dipropionate"
 },
 "rx:bevacizumab": {
 "rx_note": null,
@@ -623,11 +1127,23 @@
 "rxcui": "1622",
 "rxnorm_name": "bleomycin"
 },
+"rx:bortezomib": {
+"rx_note": null,
+"rx_score": 100.0,
+"rxcui": "358258",
+"rxnorm_name": "bortezomib"
+},
 "rx:botulinum toxin type a": {
 "rx_note": null,
 "rx_score": 100.0,
 "rxcui": "1712",
 "rxnorm_name": "botulinum toxin type A"
+},
+"rx:budesonide": {
+"rx_note": null,
+"rx_score": 100.0,
+"rxcui": "19831",
+"rxnorm_name": "budesonide"
 },
 "rx:c1 inh concentrate": {
 "rx_note": null,
@@ -635,11 +1151,35 @@
 "rxcui": "1599832",
 "rxnorm_name": "C1 esterase inhibitor"
 },
+"rx:calcipotriol": {
+"rx_note": null,
+"rx_score": 80.0,
+"rxcui": "29365",
+"rxnorm_name": "calcipotriene"
+},
+"rx:capecitabine": {
+"rx_note": null,
+"rx_score": 100.0,
+"rxcui": "194000",
+"rxnorm_name": "capecitabine"
+},
+"rx:caplacizumab": {
+"rx_note": null,
+"rx_score": 100.0,
+"rxcui": "2110605",
+"rxnorm_name": "caplacizumab"
+},
 "rx:carbamazepine": {
 "rx_note": null,
 "rx_score": 100.0,
 "rxcui": "2002",
 "rxnorm_name": "carbamazepine"
+},
+"rx:carboplatin": {
+"rx_note": null,
+"rx_score": 100.0,
+"rxcui": "40048",
+"rxnorm_name": "carboplatin"
 },
 "rx:carvedilol": {
 "rx_note": null,
@@ -665,6 +1205,24 @@
 "rxcui": "2194",
 "rxnorm_name": "cefuroxime"
 },
+"rx:cephalexin": {
+"rx_note": null,
+"rx_score": 100.0,
+"rxcui": "2231",
+"rxnorm_name": "cephalexin"
+},
+"rx:cetirizine": {
+"rx_note": null,
+"rx_score": 100.0,
+"rxcui": "20610",
+"rxnorm_name": "cetirizine"
+},
+"rx:chlorpromazine": {
+"rx_note": null,
+"rx_score": 100.0,
+"rxcui": "2403",
+"rxnorm_name": "chlorpromazine"
+},
 "rx:ciprofloxacin": {
 "rx_note": null,
 "rx_score": 100.0,
@@ -677,11 +1235,35 @@
 "rxcui": "2555",
 "rxnorm_name": "cisplatin"
 },
+"rx:clindamycin": {
+"rx_note": null,
+"rx_score": 100.0,
+"rxcui": "2582",
+"rxnorm_name": "clindamycin"
+},
+"rx:clobetasol propionate": {
+"rx_note": null,
+"rx_score": 100.0,
+"rxcui": "21245",
+"rxnorm_name": "clobetasol propionate"
+},
 "rx:clonazepam": {
 "rx_note": null,
 "rx_score": 100.0,
 "rxcui": "2598",
 "rxnorm_name": "clonazepam"
+},
+"rx:colchicine": {
+"rx_note": null,
+"rx_score": 100.0,
+"rxcui": "2683",
+"rxnorm_name": "colchicine"
+},
+"rx:crizotinib": {
+"rx_note": null,
+"rx_score": 100.0,
+"rxcui": "1148495",
+"rxnorm_name": "crizotinib"
 },
 "rx:cyclophosphamide": {
 "rx_note": null,
@@ -707,6 +1289,12 @@
 "rxcui": "3041",
 "rxnorm_name": "cytarabine"
 },
+"rx:dabrafenib": {
+"rx_note": null,
+"rx_score": 100.0,
+"rxcui": "1424911",
+"rxnorm_name": "dabrafenib"
+},
 "rx:dacarbazine": {
 "rx_note": null,
 "rx_score": 100.0,
@@ -719,6 +1307,18 @@
 "rxcui": "3108",
 "rxnorm_name": "dapsone"
 },
+"rx:daratumumab": {
+"rx_note": null,
+"rx_score": 100.0,
+"rxcui": "1721947",
+"rxnorm_name": "daratumumab"
+},
+"rx:dasatinib": {
+"rx_note": null,
+"rx_score": 100.0,
+"rxcui": "475342",
+"rxnorm_name": "dasatinib"
+},
 "rx:decarbazine": {
 "rx_note": null,
 "rx_score": 100.0,
@@ -730,6 +1330,12 @@
 "rx_score": 100.0,
 "rxcui": "22396",
 "rxnorm_name": "deflazacort"
+},
+"rx:desmopressin": {
+"rx_note": null,
+"rx_score": 100.0,
+"rxcui": "3251",
+"rxnorm_name": "desmopressin"
 },
 "rx:dexamethasone": {
 "rx_note": null,
@@ -748,6 +1354,12 @@
 "rx_score": 100.0,
 "rxcui": "48937",
 "rxnorm_name": "dexmedetomidine"
+},
+"rx:diflucortolone valerate": {
+"rx_note": null,
+"rx_score": 100.0,
+"rxcui": "23035",
+"rxnorm_name": "diflucortolone valerate"
 },
 "rx:disodium edetate": {
 "rx_note": "name differs from the RxNorm ingredient; check",
@@ -773,17 +1385,59 @@
 "rxcui": "3639",
 "rxnorm_name": "doxorubicin"
 },
+"rx:dupilumab": {
+"rx_note": null,
+"rx_score": 100.0,
+"rxcui": "1876376",
+"rxnorm_name": "dupilumab"
+},
+"rx:eculizumab": {
+"rx_note": null,
+"rx_score": 100.0,
+"rxcui": "591781",
+"rxnorm_name": "eculizumab"
+},
+"rx:edoxaban": {
+"rx_note": null,
+"rx_score": 100.0,
+"rxcui": "1599538",
+"rxnorm_name": "edoxaban"
+},
+"rx:empagliflozin": {
+"rx_note": null,
+"rx_score": 100.0,
+"rxcui": "1545653",
+"rxnorm_name": "empagliflozin"
+},
+"rx:escitalopram": {
+"rx_note": null,
+"rx_score": 100.0,
+"rxcui": "321988",
+"rxnorm_name": "escitalopram"
+},
 "rx:esmolol": {
 "rx_note": null,
 "rx_score": 100.0,
 "rxcui": "49737",
 "rxnorm_name": "esmolol"
 },
+"rx:esomeprazole": {
+"rx_note": null,
+"rx_score": 100.0,
+"rxcui": "283742",
+"rxnorm_name": "esomeprazole"
+},
 "rx:etoposide": {
 "rx_note": null,
 "rx_score": 100.0,
 "rxcui": "4179",
 "rxnorm_name": "etoposide"
+},
+"rx:everolimus": {
+"rx_note": null,
+"rx_score": 100.0,
+"rxcui": "141704",
+"rxnorm_name": "everolimus"
 },
 "rx:fenofibrate": {
 "rx_note": null,
@@ -827,6 +1481,30 @@
 "rxcui": "4603",
 "rxnorm_name": "furosemide"
 },
+"rx:glymepiride": {
+"rx_note": "name differs from the RxNorm ingredient; check",
+"rx_score": 8.1,
+"rxcui": "25789",
+"rxnorm_name": "glimepiride"
+},
+"rx:granulocyte colony stimulating factor": {
+"rx_note": "no RxNorm match",
+"rx_score": null,
+"rxcui": null,
+"rxnorm_name": null
+},
+"rx:griseofulvin": {
+"rx_note": null,
+"rx_score": 100.0,
+"rxcui": "5021",
+"rxnorm_name": "griseofulvin"
+},
+"rx:haloperidol": {
+"rx_note": null,
+"rx_score": 100.0,
+"rxcui": "5093",
+"rxnorm_name": "haloperidol"
+},
 "rx:heparin": {
 "rx_note": null,
 "rx_score": 100.0,
@@ -844,6 +1522,36 @@
 "rx_score": 59.3,
 "rxcui": "5552",
 "rxnorm_name": "hydroxyurea"
+},
+"rx:hydroxychloroquine": {
+"rx_note": null,
+"rx_score": 100.0,
+"rxcui": "5521",
+"rxnorm_name": "hydroxychloroquine"
+},
+"rx:hyperbaric oxygen": {
+"rx_note": "name differs from the RxNorm ingredient; check",
+"rx_score": 11.7,
+"rxcui": "7806",
+"rxnorm_name": "oxygen"
+},
+"rx:hypertonic saline": {
+"rx_note": "name differs from the RxNorm ingredient; check",
+"rx_score": 12.5,
+"rxcui": "9863",
+"rxnorm_name": "sodium chloride"
+},
+"rx:ibrutinib": {
+"rx_note": null,
+"rx_score": 100.0,
+"rxcui": "1442981",
+"rxnorm_name": "ibrutinib"
+},
+"rx:ifn alfa 2a": {
+"rx_note": "name differs from the RxNorm ingredient; check",
+"rx_score": 18.2,
+"rxcui": "5879",
+"rxnorm_name": "interferon alfa-2a"
 },
 "rx:ifosfamide": {
 "rx_note": null,
@@ -875,11 +1583,23 @@
 "rxcui": "5666",
 "rxnorm_name": "immunoglobulin G"
 },
+"rx:infliximab": {
+"rx_note": null,
+"rx_score": 100.0,
+"rxcui": "191831",
+"rxnorm_name": "infliximab"
+},
 "rx:interferon": {
 "rx_note": "no RxNorm match",
 "rx_score": null,
 "rxcui": null,
 "rxnorm_name": null
+},
+"rx:iodophor": {
+"rx_note": null,
+"rx_score": 94.1,
+"rxcui": "596712",
+"rxnorm_name": "iodophors"
 },
 "rx:ipratropium": {
 "rx_note": null,
@@ -893,6 +1613,30 @@
 "rxcui": "51499",
 "rxnorm_name": "irinotecan"
 },
+"rx:ivig": {
+"rx_note": null,
+"rx_score": 83.9,
+"rxcui": "5666",
+"rxnorm_name": "immunoglobulin G"
+},
+"rx:ixekizumab": {
+"rx_note": null,
+"rx_score": 100.0,
+"rxcui": "1745099",
+"rxnorm_name": "ixekizumab"
+},
+"rx:karleilizumab": {
+"rx_note": "no RxNorm match",
+"rx_score": null,
+"rxcui": null,
+"rxnorm_name": null
+},
+"rx:l dopa": {
+"rx_note": "name differs from the RxNorm ingredient; check",
+"rx_score": 14.1,
+"rxcui": "6375",
+"rxnorm_name": "levodopa"
+},
 "rx:labetalol": {
 "rx_note": null,
 "rx_score": 100.0,
@@ -904,6 +1648,12 @@
 "rx_score": 100.0,
 "rxcui": "6375",
 "rxnorm_name": "levodopa"
+},
+"rx:levosimendan": {
+"rx_note": null,
+"rx_score": 100.0,
+"rxcui": "73107",
+"rxnorm_name": "levosimendan"
 },
 "rx:lidocaine": {
 "rx_note": null,
@@ -922,6 +1672,18 @@
 "rx_score": 100.0,
 "rxcui": "6470",
 "rxnorm_name": "lorazepam"
+},
+"rx:melphalan": {
+"rx_note": null,
+"rx_score": 100.0,
+"rxcui": "6718",
+"rxnorm_name": "melphalan"
+},
+"rx:metformin": {
+"rx_note": null,
+"rx_score": 100.0,
+"rxcui": "6809",
+"rxnorm_name": "metformin"
 },
 "rx:methotrexate": {
 "rx_note": null,
@@ -947,11 +1709,41 @@
 "rxcui": "6960",
 "rxnorm_name": "midazolam"
 },
+"rx:minocycline": {
+"rx_note": null,
+"rx_score": 100.0,
+"rxcui": "6980",
+"rxnorm_name": "minocycline"
+},
+"rx:mometasone furoate": {
+"rx_note": null,
+"rx_score": 100.0,
+"rxcui": "30145",
+"rxnorm_name": "mometasone furoate"
+},
+"rx:montelukast": {
+"rx_note": null,
+"rx_score": 100.0,
+"rxcui": "88249",
+"rxnorm_name": "montelukast"
+},
 "rx:moxifloxacin": {
 "rx_note": null,
 "rx_score": 100.0,
 "rxcui": "139462",
 "rxnorm_name": "moxifloxacin"
+},
+"rx:n acetylcysteine": {
+"rx_note": null,
+"rx_score": 93.3,
+"rxcui": "197",
+"rxnorm_name": "acetylcysteine"
+},
+"rx:natamycin": {
+"rx_note": null,
+"rx_score": 100.0,
+"rxcui": "7268",
+"rxnorm_name": "natamycin"
 },
 "rx:nicardipine": {
 "rx_note": null,
@@ -959,11 +1751,41 @@
 "rxcui": "7396",
 "rxnorm_name": "nicardipine"
 },
+"rx:nimotuzumab": {
+"rx_note": "no RxNorm match",
+"rx_score": null,
+"rxcui": null,
+"rxnorm_name": null
+},
 "rx:nitroglycerin": {
 "rx_note": null,
 "rx_score": 100.0,
 "rxcui": "4917",
 "rxnorm_name": "nitroglycerin"
+},
+"rx:nivolumab": {
+"rx_note": null,
+"rx_score": 100.0,
+"rxcui": "1597876",
+"rxnorm_name": "nivolumab"
+},
+"rx:nonsteroidal anti inflammatory drug": {
+"rx_note": "name differs from the RxNorm ingredient; check",
+"rx_score": 15.4,
+"rxcui": "203214",
+"rxnorm_name": "diclofenac sodium"
+},
+"rx:obinutuzumab": {
+"rx_note": null,
+"rx_score": 100.0,
+"rxcui": "974779",
+"rxnorm_name": "obinutuzumab"
+},
+"rx:octafluoropropane": {
+"rx_note": "name differs from the RxNorm ingredient; check",
+"rx_score": 37.0,
+"rxcui": "283753",
+"rxnorm_name": "perflutren"
 },
 "rx:octreotide": {
 "rx_note": null,
@@ -971,11 +1793,41 @@
 "rxcui": "7617",
 "rxnorm_name": "octreotide"
 },
+"rx:ofatumumab": {
+"rx_note": null,
+"rx_score": 100.0,
+"rxcui": "712566",
+"rxnorm_name": "ofatumumab"
+},
+"rx:omeprazole": {
+"rx_note": null,
+"rx_score": 100.0,
+"rxcui": "7646",
+"rxnorm_name": "omeprazole"
+},
+"rx:osimertinib": {
+"rx_note": null,
+"rx_score": 100.0,
+"rxcui": "1721560",
+"rxnorm_name": "osimertinib"
+},
 "rx:oxacillin": {
 "rx_note": null,
 "rx_score": 100.0,
 "rxcui": "7773",
 "rxnorm_name": "oxacillin"
+},
+"rx:paclitaxel": {
+"rx_note": null,
+"rx_score": 100.0,
+"rxcui": "56946",
+"rxnorm_name": "paclitaxel"
+},
+"rx:pembrolizumab": {
+"rx_note": null,
+"rx_score": 100.0,
+"rxcui": "1547545",
+"rxnorm_name": "pembrolizumab"
 },
 "rx:penicillin g": {
 "rx_note": null,
@@ -988,6 +1840,12 @@
 "rx_score": 100.0,
 "rxcui": "8150",
 "rxnorm_name": "phenprocoumon"
+},
+"rx:pioglitazone": {
+"rx_note": null,
+"rx_score": 100.0,
+"rxcui": "33738",
+"rxnorm_name": "pioglitazone"
 },
 "rx:piperacillin sulbactam": {
 "rx_note": null,
@@ -1019,11 +1877,29 @@
 "rxcui": "187832",
 "rxnorm_name": "pregabalin"
 },
+"rx:propranolol": {
+"rx_note": null,
+"rx_score": 100.0,
+"rxcui": "8787",
+"rxnorm_name": "propranolol"
+},
 "rx:prostaglandin e1": {
 "rx_note": "name differs from the RxNorm ingredient; check",
 "rx_score": 59.3,
 "rxcui": "598",
 "rxnorm_name": "alprostadil"
+},
+"rx:rfviia": {
+"rx_note": "name differs from the RxNorm ingredient; check",
+"rx_score": 58.8,
+"rxcui": "4256",
+"rxnorm_name": "factor VIIa"
+},
+"rx:risankizumab": {
+"rx_note": null,
+"rx_score": 100.0,
+"rxcui": "2166040",
+"rxnorm_name": "risankizumab"
 },
 "rx:rituximab": {
 "rx_note": null,
@@ -1049,6 +1925,12 @@
 "rxcui": "136411",
 "rxnorm_name": "sildenafil"
 },
+"rx:sirolimus": {
+"rx_note": null,
+"rx_score": 100.0,
+"rxcui": "35302",
+"rxnorm_name": "sirolimus"
+},
 "rx:solumedrol": {
 "rx_note": null,
 "rx_score": 100.0,
@@ -1060,6 +1942,12 @@
 "rx_score": 100.0,
 "rxcui": "9997",
 "rxnorm_name": "spironolactone"
+},
+"rx:steroid ointment": {
+"rx_note": "class, regimen or non-drug; left unmapped",
+"rx_score": null,
+"rxcui": null,
+"rxnorm_name": null
 },
 "rx:steroids and anti histaminics": {
 "rx_note": "class, regimen or non-drug; left unmapped",
@@ -1079,17 +1967,89 @@
 "rxcui": "8410",
 "rxnorm_name": "alteplase"
 },
+"rx:tacrolimus": {
+"rx_note": null,
+"rx_score": 100.0,
+"rxcui": "42316",
+"rxnorm_name": "tacrolimus"
+},
 "rx:tazocin": {
 "rx_note": null,
 "rx_score": 100.0,
 "rxcui": "8339+37617",
 "rxnorm_name": "piperacillin / tazobactam"
 },
+"rx:theophylline": {
+"rx_note": null,
+"rx_score": 100.0,
+"rxcui": "10438",
+"rxnorm_name": "theophylline"
+},
 "rx:thiamine": {
 "rx_note": null,
 "rx_score": 100.0,
 "rxcui": "10454",
 "rxnorm_name": "thiamine"
+},
+"rx:tissue plasminogen activator": {
+"rx_note": "name differs from the RxNorm ingredient; check",
+"rx_score": 37.8,
+"rxcui": "8410",
+"rxnorm_name": "alteplase"
+},
+"rx:tocilizumab": {
+"rx_note": null,
+"rx_score": 100.0,
+"rxcui": "612865",
+"rxnorm_name": "tocilizumab"
+},
+"rx:tofacitinib": {
+"rx_note": null,
+"rx_score": 100.0,
+"rxcui": "1357536",
+"rxnorm_name": "tofacitinib"
+},
+"rx:tramadol acetaminophen combination": {
+"rx_note": "name differs from the RxNorm ingredient; check",
+"rx_score": 14.1,
+"rxcui": "161",
+"rxnorm_name": "acetaminophen"
+},
+"rx:tretinoin": {
+"rx_note": null,
+"rx_score": 100.0,
+"rxcui": "10753",
+"rxnorm_name": "tretinoin"
+},
+"rx:trimethoprim sulfamethoxazole": {
+"rx_note": null,
+"rx_score": 71.1,
+"rxcui": "10180",
+"rxnorm_name": "sulfamethoxazole"
+},
+"rx:tripterygium": {
+"rx_note": "name differs from the RxNorm ingredient; check",
+"rx_score": 50.0,
+"rxcui": "1440289",
+"rxnorm_name": "Tripterygium wilfordii whole extract"
+},
+"rx:unfractionated heparin": {
+"rx_note": "name differs from the RxNorm ingredient; check",
+"rx_score": 48.3,
+"rxcui": "5224",
+"rxnorm_name": "heparin"
+},
+"rx:ustekinumab": {
+"rx_note": null,
+"rx_score": 100.0,
+"rxcui": "847083",
+"rxnorm_name": "ustekinumab"
+},
+"rx:valacyclovir": {
+"rx_note": null,
+"rx_score": 100.0,
+"rxcui": "73645",
+"rxnorm_name": "valacyclovir"
 },
 "rx:valproate": {
 "rx_note": null,
@@ -1132,5 +2092,23 @@
 "rx_score": 100.0,
 "rxcui": "194337",
 "rxnorm_name": "vorinostat"
+},
+"rx:warfarin": {
+"rx_note": null,
+"rx_score": 100.0,
+"rxcui": "11289",
+"rxnorm_name": "warfarin"
+},
+"rx:yisaipu": {
+"rx_note": "no RxNorm match",
+"rx_score": null,
+"rxcui": null,
+"rxnorm_name": null
+},
+"rx:zinc": {
+"rx_note": null,
+"rx_score": 100.0,
+"rxcui": "11416",
+"rxnorm_name": "zinc"
 }
 }
