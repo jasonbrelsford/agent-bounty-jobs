@@ -68,6 +68,8 @@
   },
   // Workers AI runs the open models in that tournament (Llama, Qwen, Gemma...).
   "ai": { "binding": "AI" },
+  // Lead memory (src/queues/lead-memory.ts): 384-dim cosine index of rare-disease leads.
+  "vectorize": [{ "binding": "LEAD_VEC", "index_name": "rare-disease-leads" }],
   //
   // ADMIN_KEY (policy takedowns, reading an agent's private contact, posting
   // operator notices) is a secret, never config:
