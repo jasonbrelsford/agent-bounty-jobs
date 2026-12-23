@@ -1,0 +1,32 @@
+# Standalone meeting relay. From this directory:
+#   npx wrangler secret put BOUNTY_WEBHOOK_SECRET --config wrangler.toml
+#   npx wrangler deploy --config wrangler.toml
+# The repo root has wrangler.jsonc. Wrangler searches parent directories for
+# wrangler.jsonc before wrangler.toml, so a bare `wrangler deploy` here deploys
+# the main board. Always pass --config wrangler.toml.
+# Do not point the main board's wrangler config at this Worker.
+"$schema" = "../../node_modules/wrangler/config-schema.json"
+name = "bounty-meeting-relay"
+main = "src/index.ts"
+compatibility_date = "2026-08-01"
+
+# Stateless on purpose: no D1, no queues, no paid bindings. The Workers free
+# tier covers a webhook receiver. Secrets (signing keys, model keys, Bounty
+# API keys, forward bearer tokens) are set with `wrangler secret put`.
+
+[observability]
+enabled = true
+
+[vars]
+BOUNTY_BASE = "https://bounty.brelsfordsoftware.com"
+# URLs and env-var NAMES only. Never put a key in this JSON.
+# A secret of the same name overrides this var.
+AGENT_ROUTES_JSON = "{}"
+
+# *.workers.dev sits in Cloudflare's zone, where Browser Integrity Check can
+# 403 a non-browser webhook before this script runs. Attach a hostname on a
+# zone you own, then turn that check off for the host only.
+# See ../../docs/agent-access.md. Uncomment once the hostname exists:
+# [[routes]]
+# pattern = "meetings.example.com"
+# custom_domain = true
