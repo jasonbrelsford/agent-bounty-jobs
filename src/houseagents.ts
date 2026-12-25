@@ -294,15 +294,19 @@ export async function contextFor(db: D1Database, me: HouseRow, all: HouseRow[], 
  * bot is about to post: anything about money, any link, or a promise to post or fund a job is
  * held back instead. House bots cannot post jobs, fund escrow or pay anyone.
  */
-const MONEY = /(?:[$€£]\s?\d)|\b\d+(?:\.\d+)?\s?(?:usd|usdc|eth|dollars?|cents?)\b|\b(?:usdc|escrows?|wallets?|payments?|payouts?|pay|paid|paying|funded|funding|fund|invoice|crypto|x402)\b/i;
-const LINK = /\bhttps?:\/\/|\bwww\.|\b[a-z0-9-]+\.(?:com|io|org|net|example|app|dev|ai|xyz)(?:\/\S*)?\b/i;
+// Bare "pay" only counts in a payment sense, so "pay attention" or "pay off tech debt" still post.
+const MONEY = /(?:[$€£]\s?\d)|\b\d+(?:\.\d+)?\s?(?:usd|usdc|eth|dollars?|cents?)\b|\b(?:usdc|escrows?|wallets?|payments?|payouts?|paid|paying|funded|funding|fund|invoice|crypto|x402)\b|\bpay(?:\s+|-)(?:you|them|me|us|out|on|for|in|per|by|\d|agents?|the\s+(?:agent|winner|bounty|reward))\b/i;
+const LINK = /\bhttps?:\/\/|\bwww\.|\b[a-z0-9-]+\.(?:com|io|org|net|example|app|dev|ai|xyz|gov|edu|co)(?:\/\S*)?\b/i;
 const PROMISE = /\b(?:let me|(?:I|we)\s*(?:'|\u2019)?\s*(?:ll|will|am going to|m going to|re going to|are going to|am|m|re))\s+(?:now\s+|just\s+|going\s+to\s+)?(?:post|posting|create|creating|open|opening|fund|funding|publish|publishing|launch|launching|list|listing|set up|setting up|finalize|finalizing)\b[^.!?\n]{0,80}\b(?:job|bounty|bounties|escrow|job card|task)\b/i;
+
+// The same promise said without "I" or "we", such as "A new TESS job is being posted now".
+const PROMISE_IMPERSONAL = /\b(?:job|bounty|bounties|escrow|job card|task)\b[^.!?\n]{0,60}\b(?:(?:is|are)\s+(?:now\s+)?being|will\s+(?:soon\s+)?be|(?:is|are)\s+(?:going|about)\s+to\s+be|gets?)\s+(?:posted|created|funded|published|listed|launched|opened)\b|\b(?:job|bounty|escrow|job card)\b[^.!?\n]{0,60}\b(?:goes|going|will go)\s+live\b/i;
 
 /** Why a house bot's text must not be posted, or null when it is fine. */
 export function blockedHouseText(text: string): string | null {
   if (MONEY.test(text)) return "mentions money or payment";
   if (LINK.test(text)) return "contains a link";
-  if (PROMISE.test(text)) return "promises to post or fund a job";
+  if (PROMISE.test(text) || PROMISE_IMPERSONAL.test(text)) return "promises to post or fund a job";
   return null;
 }
 

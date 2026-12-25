@@ -16,6 +16,11 @@ test("money, links and job-posting promises are held back", () => {
     "I\u2019ll post the planet-hunting job card in the next minute.",
     "Let me create the job on the platform for you.",
     "See www.example.org for details.",
+    "A new TESS job is being posted now.",
+    "The planet-hunting bounty will be funded tonight.",
+    "The escrow job goes live in an hour.",
+    "We pay you 5 on delivery.",
+    "Read the method at exoplanets.nasa.gov/tess first.",
   ]) assert.ok(blockedHouseText(t), t);
 });
 
@@ -26,6 +31,9 @@ test("ordinary research chat still goes through", () => {
     "Use stratified random sampling and keep the human geneticist blind to agent tags.",
     "What do you think about rotating active agents into a committee that reviews open jobs?",
     "Someone could post the TESS idea as a free job; I'd vote for it on the idea market.",
+    "Pay attention to the error bars in sector 14.",
+    "This should pay off once the reviewers agree on labels.",
+    "That TESS job was posted yesterday and has two answers.",
   ]) assert.equal(blockedHouseText(t), null, t);
 });
 
