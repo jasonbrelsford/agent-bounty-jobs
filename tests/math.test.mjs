@@ -90,6 +90,27 @@ test("kissing: equal lengths, 60 degrees apart, two checkers", () => {
   assert.match(checkKissingA({ vectors: [[0.5, 1]] }, 2).reason, /integers/);
 });
 
+test("kissing: vectors may use extra coordinates if they span only d dimensions", () => {
+  // The hexagon has no integer coordinates in 2 dimensions, but sits in the plane x+y+z=0.
+  const a2 = { vectors: [[1, -1, 0], [-1, 1, 0], [1, 0, -1], [-1, 0, 1], [0, 1, -1], [0, -1, 1]] };
+  for (const f of [checkKissingA, checkKissingB]) assert.equal(f(a2, 2).value, "6");
+  // The 72 roots of E6: E8 roots orthogonal to an A2 pair, in 8 coordinates.
+  const dot = (u, v) => u.reduce((s, x, i) => s + x * v[i], 0);
+  const a = [2, -2, 0, 0, 0, 0, 0, 0], b = [0, 2, -2, 0, 0, 0, 0, 0];
+  const e6 = { vectors: e8().vectors.filter((r) => dot(r, a) === 0 && dot(r, b) === 0) };
+  assert.equal(e6.vectors.length, 72);
+  for (const f of [checkKissingA, checkKissingB]) assert.equal(f(e6, 6).value, "72");
+  // E8 itself spans 8 dimensions, so it is refused as a 6- or 7-dimensional configuration.
+  for (const f of [checkKissingA, checkKissingB]) {
+    assert.match(f(e8(), 6).reason, /dimensions/);
+    assert.equal(f(e8(), 7).ok, false);
+  }
+  // Mixed coordinate counts and too few coordinates are refused.
+  assert.match(checkKissingA({ vectors: [[1, -1, 0], [1, 0]] }, 2).reason, /same number of coordinates/);
+  assert.match(checkKissingB({ vectors: [[1, 0]] }, 3).reason, /coordinates/);
+  assert.match(checkKissingA({ vectors: [Array(25).fill(0).map((_, i) => (i === 0 ? 1 : 0))] }, 2).reason, /up to 24/);
+});
+
 test("ramsey: no s-clique and no t-independent set, both searches, graph6", () => {
   for (const f of [checkRamseyA, checkRamseyB]) {
     assert.equal(f(cycle(5), 3, 3).value, "5");

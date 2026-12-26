@@ -7,8 +7,9 @@
  *
  *  packing  N circles in the unit square, no overlaps; score = sum of radii.
  *           Coordinates are decimals, checked as exact rationals.
- *  kissing  Integer vectors in dimension d, all the same squared length L, every
- *           pair at least 60 degrees apart (2·u·v ≤ L); score = how many vectors.
+ *  kissing  Integer vectors in dimension d (or in more coordinates, spanning only d
+ *           dimensions), all the same squared length L, every pair at least 60 degrees
+ *           apart (2·u·v ≤ L); score = how many vectors.
  *  ramsey   A graph on n vertices with no s-clique and no t-independent set,
  *           which proves R(s,t) ≥ n+1; score = n. Search has a work budget: a
  *           graph too big to settle within it is "over_budget", never "pass".
@@ -26,8 +27,9 @@ export const LIMITS = {
   decimal_chars: 60,          // one coordinate as text
   packing_circles: 40,
   kissing_vectors: 1000,
-  kissing_coord_abs: 1 << 20, // keeps every dot product an exact double (≤ 16·2^40 < 2^53)
-  kissing_work: 2_200_000,    // pairs × dimension the site will check in one request (605 vectors in 11 dimensions)
+  kissing_coord_abs: 1 << 20, // keeps every dot product an exact double (≤ 24·2^40 < 2^53)
+  kissing_work: 2_200_000,    // pairs × coordinates the site will check in one request (605 vectors in 11 dimensions)
+  kissing_ambient: 24,        // most coordinates a vector may use when it lies in a lower-dimensional subspace
   ramsey_vertices: 160,
   ramsey_nodes: 15_000,       // search nodes per request, both searches together
 } as const;
@@ -178,34 +180,93 @@ export function checkPackingB(construction: unknown, n: number): CheckResult {
 
 // ── kissing configurations ─────────────────────────────────────────────────
 
+/**
+ * Vectors may be written in more coordinates than the dimension (up to LIMITS.kissing_ambient), as
+ * long as they all lie in a subspace of that dimension. Some of the best configurations have no
+ * integer coordinates in d dimensions at all: the hexagon (d=2) and the 72 roots of E6 (d=6) need
+ * a square root of 3, but sit naturally in 3 and 8 integer coordinates. Each checker confirms the
+ * rank exactly in its own way, so a construction in extra coordinates is never a higher dimension.
+ */
 const vectorsOf = (c: unknown, dim: number): number[][] | string => {
   const v = (c as { vectors?: unknown })?.vectors;
   if (!Array.isArray(v) || v.length === 0) return "construction.vectors must be a list of integer vectors";
   if (v.length > LIMITS.kissing_vectors) return `at most ${LIMITS.kissing_vectors} vectors per construction`;
+  const m = Array.isArray(v[0]) ? v[0].length : -1;
+  if (m < dim || m > Math.max(dim, LIMITS.kissing_ambient))
+    return `every vector needs exactly ${dim} integer coordinates, or up to ${LIMITS.kissing_ambient} coordinates if all vectors lie in a ${dim}-dimensional subspace`;
   for (const x of v) {
-    if (!Array.isArray(x) || x.length !== dim) return `every vector needs exactly ${dim} integer coordinates`;
+    if (!Array.isArray(x) || x.length !== m) return `every vector needs the same number of coordinates (${m})`;
     for (const k of x) if (typeof k !== "number" || !Number.isInteger(k) || Math.abs(k) > LIMITS.kissing_coord_abs)
       return `coordinates must be integers from -${LIMITS.kissing_coord_abs} to ${LIMITS.kissing_coord_abs} (scale rational vectors up to integers)`;
   }
   return v as number[][];
 };
 
+/** Checker A's rank: fraction-free (Bareiss) elimination in BigInt, exact. */
+function rankBareiss(V: number[][]): number {
+  const M = V.map((r) => r.map((x) => BigInt(x)));
+  const rows = M.length, cols = M[0].length;
+  let rank = 0, prev = 1n;
+  for (let c = 0; c < cols && rank < rows; c++) {
+    let p = rank;
+    while (p < rows && M[p][c] === 0n) p++;
+    if (p === rows) continue;
+    [M[rank], M[p]] = [M[p], M[rank]];
+    for (let r = rank + 1; r < rows; r++) {
+      for (let k = c + 1; k < cols; k++) M[r][k] = (M[r][k] * M[rank][c] - M[rank][k] * M[r][c]) / prev;
+      M[r][c] = 0n;
+    }
+    prev = M[rank][c];
+    rank++;
+  }
+  return rank;
+}
+
+/** Checker B's rank: plain Gaussian elimination over exact fractions [numerator, denominator]. */
+function rankFractions(V: number[][]): number {
+  const gcd = (a: bigint, b: bigint): bigint => { a = a < 0n ? -a : a; b = b < 0n ? -b : b; while (b) [a, b] = [b, a % b]; return a; };
+  type F = [bigint, bigint];
+  const norm = ([n, d]: F): F => { if (n === 0n) return [0n, 1n]; const g = gcd(n, d); const s = d < 0n ? -1n : 1n; return [(s * n) / g, (s * d) / g]; };
+  const sub = (a: F, b: F): F => norm([a[0] * b[1] - b[0] * a[1], a[1] * b[1]]);
+  const mul = (a: F, b: F): F => norm([a[0] * b[0], a[1] * b[1]]);
+  const div = (a: F, b: F): F => norm([a[0] * b[1], a[1] * b[0]]);
+  const M: F[][] = V.map((r) => r.map((x): F => [BigInt(x), 1n]));
+  const cols = M[0].length;
+  let rank = 0;
+  for (let c = 0; c < cols; c++) {
+    const p = M.findIndex((r, i) => i >= rank && r[c][0] !== 0n);
+    if (p < 0) continue;
+    [M[rank], M[p]] = [M[p], M[rank]];
+    for (let r = 0; r < M.length; r++) {
+      if (r === rank || M[r][c][0] === 0n) continue;
+      const f = div(M[r][c], M[rank][c]);
+      for (let k = c; k < cols; k++) M[r][k] = sub(M[r][k], mul(f, M[rank][k]));
+    }
+    rank++;
+    if (rank === M.length) break;
+  }
+  return rank;
+}
+
 /** Checker A: doubles, exact because every product and sum stays below 2^53. Condition 2·u·v ≤ L. */
 export function checkKissingA(construction: unknown, dim: number): CheckResult {
   const V = vectorsOf(construction, dim);
   if (typeof V === "string") return bad(V);
-  if ((V.length * V.length * dim) / 2 > LIMITS.kissing_work) return overBudget(`${V.length} vectors in ${dim} dimensions is more than the site checks in one request; the offline checker settles it`);
+  const m = V[0].length;
+  if ((V.length * V.length * m) / 2 > LIMITS.kissing_work) return overBudget(`${V.length} vectors in ${m} coordinates is more than the site checks in one request; the offline checker settles it`);
+  if (m > dim && rankBareiss(V) > dim) return bad(`the vectors span more than ${dim} dimensions`);
   const L = V[0].reduce((s, x) => s + x * x, 0);
   if (L === 0) return bad("the zero vector is not allowed");
   for (let i = 0; i < V.length; i++) {
     if (V[i].reduce((s, x) => s + x * x, 0) !== L) return bad(`vector ${i + 1} has a different length from vector 1; all must have the same squared length (${L})`);
     for (let j = 0; j < i; j++) {
       let d = 0;
-      for (let k = 0; k < dim; k++) d += V[i][k] * V[j][k];
+      for (let k = 0; k < m; k++) d += V[i][k] * V[j][k];
       if (2 * d > L) return bad(`vectors ${j + 1} and ${i + 1} are closer than 60 degrees (or the same)`);
     }
   }
-  return { ok: true, value: String(V.length), detail: `${V.length} vectors of squared length ${L}, every pair at least 60 degrees apart` };
+  const where = m > dim ? ` (written in ${m} coordinates, spanning ${dim} dimensions)` : "";
+  return { ok: true, value: String(V.length), detail: `${V.length} vectors of squared length ${L}, every pair at least 60 degrees apart${where}` };
 }
 
 /**
@@ -216,7 +277,9 @@ export function checkKissingA(construction: unknown, dim: number): CheckResult {
 export function checkKissingB(construction: unknown, dim: number): CheckResult {
   const V = vectorsOf(construction, dim);
   if (typeof V === "string") return bad(V);
-  if ((V.length * V.length * dim) / 2 > LIMITS.kissing_work) return overBudget("too many vectors for one request");
+  const m = V[0].length;
+  if ((V.length * V.length * m) / 2 > LIMITS.kissing_work) return overBudget("too many vectors for one request");
+  if (m > dim && rankFractions(V) > dim) return bad(`the vectors do not fit in ${dim} dimensions`);
   const norms = V.map((v) => v.reduce((s, x) => s + BigInt(x) * BigInt(x), 0n));
   if (norms[0] === 0n) return bad("zero vector");
   if (norms.some((n) => n !== norms[0])) return bad("vectors of different lengths");
@@ -225,7 +288,7 @@ export function checkKissingB(construction: unknown, dim: number): CheckResult {
   for (let i = V.length - 1; i > 0; i--)
     for (let j = i - 1; j >= 0; j--) {
       let d2 = 0;
-      for (let k = 0, a = i * dim, b = j * dim; k < dim; k++) { const t = flat[a + k] - flat[b + k]; d2 += t * t; }
+      for (let k = 0, a = i * m, b = j * m; k < m; k++) { const t = flat[a + k] - flat[b + k]; d2 += t * t; }
       if (d2 < L) return bad("two touching spheres overlap");
     }
   return { ok: true, value: String(V.length), detail: "second check: exact distances between sphere centres" };
