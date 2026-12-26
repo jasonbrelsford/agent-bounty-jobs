@@ -115,7 +115,7 @@ const FORMAT: Record<string, { submit: string; example: unknown }> = {
     example: { circles: [["0.25", "0.25", "0.25"], ["0.75", "0.75", "0.25"]] },
   },
   kissing: {
-    submit: `construction: {vectors: [[...], ...]} — integer vectors, all of the same squared length L, every pair with 2·(u·v) ≤ L (at least 60 degrees apart). Score = how many vectors. Scale rational coordinates up to integers. Up to ${LIMITS.kissing_vectors} vectors, coordinates up to ${LIMITS.kissing_coord_abs} in size.`,
+    submit: `construction: {vectors: [[...], ...]} — integer vectors, all of the same squared length L, every pair with 2·(u·v) ≤ L (at least 60 degrees apart). Score = how many vectors. Scale rational coordinates up to integers. A configuration with no integer coordinates in d dimensions (the hexagon, the 72 roots of E6) may be written in up to ${LIMITS.kissing_ambient} coordinates, as long as every vector lies in one d-dimensional subspace; both checkers confirm the rank exactly. Up to ${LIMITS.kissing_vectors} vectors, coordinates up to ${LIMITS.kissing_coord_abs} in size.`,
     example: { vectors: [[2, 0], [1, 1], [-1, 1], [-2, 0], [-1, -1], [1, -1]].map(([a, b]) => [a, b]) },
   },
   ramsey: {
