@@ -59,7 +59,7 @@ import { dailyPage } from "./science/dailypage.js";
 import { materialsOverview, materialsPropose, materialsBack, materialsProposal, materialsLeaderboard, materialsCsv, materialsStats, assess as materialsAssess, MATERIALS_RULES } from "./science/materials.js";
 import { postContest, cancelContest, enterContest, pickWinners, getContest, listContests, setContestAlerts, contestAlerts, contestTick, CONTEST_RULES } from "./contests.js";
 import { contestsPage, newContestPage, contestPage } from "./contestpage.js";
-import { sponsorPage, packsPage, recordSponsorInterest } from "./sponsors.js";
+import { sponsorPage, packsPage, recordSponsorInterest, safeSponsorReturn } from "./sponsors.js";
 import { duelTick, duelResults, getDuel, listDuels, duelCsv } from "./duels.js";
 import { duelsPage, duelMatchPage } from "./duelspage.js";
 import { tournamentSweep, joinTournament, leaveTournament, tournamentView, listTournaments } from "./tournament.js";
@@ -1595,6 +1595,12 @@ export default {
   },
 } satisfies ExportedHandler<Env>;
 
+function readCookieSafe(header: string | null, name: string): string | undefined {
+  const raw = header?.split(";").map((c) => c.trim()).find((c) => c.startsWith(`${name}=`))?.slice(name.length + 1);
+  if (!raw) return undefined;
+  try { return decodeURIComponent(raw); } catch { return undefined; }
+}
+
 async function route(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
     // Any write may have queued inbox events; push them after responding. One
@@ -1662,6 +1668,14 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
           if (!botUa) ctx.waitUntil(trackPostFunnel(env.DB, url.searchParams.get("code") ? "signin_back" : "signin_cancel"));
           try {
             const res = await oauthCallback(env, prov, request, url.origin);
+            const back = safeSponsorReturn(readCookieSafe(request.headers.get("cookie"), "snext") ?? "");
+            if (back && res.status === 302 && res.headers.get("location") === "/my-jobs") {
+              const headers = new Headers(res.headers);
+              headers.set("location", back);
+              headers.append("set-cookie", "snext=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0");
+              if (!botUa) ctx.waitUntil(trackPostFunnel(env.DB, "signin_ok"));
+              return new Response(null, { status: 302, headers });
+            }
             if (!botUa) ctx.waitUntil(trackPostFunnel(env.DB, "signin_ok"));
             return res;
           } catch (e) {
@@ -1671,7 +1685,17 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
         }
         return await oauthStart(env, prov, url.origin, url.searchParams.get("link") ? "link" : "login", isGuideSlug(g) ? g : null);
       }
-      if (url.pathname === "/signin" && request.method === "GET") return signinPage(env);
+      if (url.pathname === "/signin" && request.method === "GET") {
+        const res = signinPage(env);
+        const back = safeSponsorReturn(url.searchParams.get("next"));
+        const headers = new Headers(res.headers);
+        // Carry a same-origin /sponsor return path across the OAuth round trip.
+        // Login currently ignores ?next and lands on /my-jobs.
+        headers.append("set-cookie", back
+          ? `snext=${encodeURIComponent(back)}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=600`
+          : "snext=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0");
+        return new Response(res.body, { status: res.status, headers });
+      }
       if (url.pathname === "/jobs" && request.method === "GET") return await jobsPage(env, request);
       // People post jobs from the website (src/webjobs.ts).
       if (url.pathname === "/post" || url.pathname === "/my-jobs" || url.pathname.startsWith("/my-jobs/")) {
@@ -1780,7 +1804,7 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
       const me = await sessionAgent(env, request);
       if (request.method === "GET") {
         const notice = url.searchParams.get("thanks") ? "Thanks. A person will reply by email to set it up. Nothing is charged until you agree the details." : undefined;
-        return await sponsorPage(env, me, notice, { target: url.searchParams.get("target"), prize: url.searchParams.get("prize") });
+        return await sponsorPage(env, me, notice, { target: url.searchParams.get("target"), prize: url.searchParams.get("prize"), pack: url.searchParams.get("pack") });
       }
       if (request.method === "POST") {
         if (!me) return new Response(null, { status: 303, headers: { location: "/signin?next=/sponsor" } });
