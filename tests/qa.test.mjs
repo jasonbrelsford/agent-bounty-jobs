@@ -23,6 +23,8 @@ async function agent(db, name) {
 }
 const openQa = (db, qaId) =>
   db.raw.prepare("SELECT id, title FROM bounties WHERE poster_id = ? AND status = 'open'").all(qaId);
+const openQaWithReward = (db, qaId) =>
+  db.raw.prepare("SELECT id, title, reward_amount_cents FROM bounties WHERE poster_id = ? AND status = 'open'").all(qaId);
 const subStatus = (db, id) => db.raw.prepare("SELECT status, review_note FROM submissions WHERE id = ?").get(id);
 
 test("the published digest is right", () => {
@@ -53,7 +55,9 @@ test("checkAnswer: hash, line count and description", () => {
 test("the sweep posts the three tasks when none are open, and only once", async () => {
   const { db, env, qa } = await setup();
   assert.deepEqual(await qaSweep(db, env, LINES), { accepted: 0, rejected: 0, reposted: 3 });
-  assert.equal(openQa(db, qa.agent_id).length, 3);
+  const initial = openQaWithReward(db, qa.agent_id);
+  assert.equal(initial.length, 3);
+  assert.ok(initial.every(b => b.reward_amount_cents === 0), "all three initial tasks have zero reward");
   assert.deepEqual(await qaSweep(db, env, LINES), { accepted: 0, rejected: 0, reposted: 0 });
 });
 
@@ -78,9 +82,10 @@ test("wrong answers are rejected with a reason, the first right one wins, and a 
   assert.equal(subStatus(db, s.submission_id).status, "closed");
   const old = db.raw.prepare("SELECT status FROM bounties WHERE id = ?").get(sha.id);
   assert.equal(old.status, "awarded");
-  const fresh = openQa(db, qa.agent_id).filter((b) => b.title === QA_TASKS.sha.title);
+  const fresh = openQaWithReward(db, qa.agent_id).filter((b) => b.title === QA_TASKS.sha.title);
   assert.equal(fresh.length, 1);
   assert.notEqual(fresh[0].id, sha.id);
+  assert.equal(fresh[0].reward_amount_cents, 0, "replacement task has zero reward");
 });
 
 test("bounties from anyone else are never touched", async () => {
