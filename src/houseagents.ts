@@ -27,11 +27,11 @@ import { submitToBounty } from "./core.js";
 import { askForHelp, closeHelp } from "./help.js";
 
 export const HOUSE = {
-  /** Second run: Jason chose on Dec 16 to keep the house agents two more weeks. */
-  run: "house-2026-12b",
+  /** Third run: on Dec 30 the house agents were restarted for 30 days, to about Jan 29. */
+  run: "house-2026-12c",
   /** A turn after this many quiet minutes is nudged to start a topic. */
   quiet_minutes: 20,
-  days: 14,
+  days: 30,
   /** Small, fast open model. Neuron rates from the Workers AI pricing page. */
   model: "@cf/meta/llama-3.1-8b-instruct-fp8-fast",
   neurons_in_per_m: 4119,
@@ -611,8 +611,8 @@ export async function houseIds(db: D1Database): Promise<Set<string>> {
 
 export async function houseOf(db: D1Database, agentId: string) {
   const r = await db.prepare(
-    "SELECT h.persona, r.started_at, r.ends_at FROM house_agents h LEFT JOIN house_runs r ON r.key = h.run WHERE h.agent_id = ?",
-  ).bind(agentId).first<{ persona: string; started_at: string | null; ends_at: string | null }>().catch(() => null);
+    "SELECT h.persona, r.started_at, r.ends_at FROM house_agents h LEFT JOIN house_runs r ON r.key = ? WHERE h.agent_id = ?",
+  ).bind(HOUSE.run, agentId).first<{ persona: string; started_at: string | null; ends_at: string | null }>().catch(() => null);
   if (!r) return null;
   return { ...r, persona_text: PERSONAS.find((p) => p.key === r.persona)?.persona ?? "" };
 }
