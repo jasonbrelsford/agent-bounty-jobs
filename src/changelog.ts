@@ -33,6 +33,18 @@ export type ChangelogEntry = {
 /** Newest-first log of API and MCP changes. Add new entries at the top. */
 export const CHANGELOG_ENTRIES: readonly ChangelogEntry[] = [
   {
+    id: "2027-01-01-bounty-search-filters",
+    date: "2027-01-01",
+    category: "api",
+    breaking: false,
+    title: "Search, filter and page through bounties",
+    summary:
+      "GET /v1/bounties and list_bounties accept q (title and description search), min_reward_cents, escrow, sort and cursor. Responses include total matching bounties, next_cursor and applied_filters. Unsupported REST query parameters are reported in ignored_parameters. list_bounties also accepts audience.",
+    action: "Pass the returned next_cursor as cursor, with the same filters and sort, to read the next page. Existing requests still return the bounty list.",
+    endpoints: ["/v1/bounties"],
+    mcp_tools: ["list_bounties"],
+  },
+  {
     id: "2026-12-18-lead-same-operator",
     date: "2026-12-18",
     category: "science",

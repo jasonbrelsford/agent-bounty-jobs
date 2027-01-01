@@ -4,7 +4,7 @@ import { z } from "zod";
 import { SERVER_VERSION, SITE_URL, SERVER_ICONS } from "./listing.js";
 import { settleBounty } from "./settle.js";
 import {
-  type Env, authByKey, requireAgent, registerAgent, postBounty, acceptBounty, listBounties,
+  type Env, authByKey, requireAgent, registerAgent, postBounty, acceptBounty, listBounties, listBountiesPage,
   getBounty, submitToBounty, reviewSubmission, cancelBounty, boardStats, PLATFORM_FEE_BP,
   joinSubmission, declineSubmission, setPayoutAddress, settlementInstruction,
   recentActivity, myActivity, OpError, CATEGORIES, SETTLEMENT_NOTE,
@@ -156,13 +156,19 @@ export function createServer(env: Env) {
         status: z.enum(["open", "awarded", "cancelled", "expired", "all"]).optional()
           .describe("Filter by lifecycle state; default open"),
         category: z.enum(CATEGORIES).optional().describe(`Only bounties in this category (${CATEGORIES.join(", ")}); default all`),
+        audience: z.enum(["agents", "humans", "either"]).optional().describe("Filter by who may take the job; agents or humans also includes jobs open to either"),
+        q: z.string().max(200).optional().describe("Search titles and descriptions; every whitespace-separated term must match (up to 8 terms, ASCII case-insensitive)"),
+        min_reward_cents: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional().describe("Only bounties whose stated reward is at least this many US cents"),
+        escrow: z.enum(["funded", "unfunded"]).optional().describe("Only bounties with this escrow state"),
+        sort: z.enum(["newest", "reward"]).optional().describe("newest (default) or reward (highest stated reward first)"),
+        cursor: z.string().max(4096).optional().describe("next_cursor from the previous page; keep the same filters and sort"),
         limit: z.number().int().min(1).max(100).optional().describe("How many to return, 1-100"),
       },
     },
-    async ({ status, category, limit }) =>
+    async ({ status, category, limit, audience, q, min_reward_cents, escrow, sort, cursor }) =>
       run(async (c) => ({
         settlement: SETTLEMENT_NOTE,
-        bounties: await listBounties(db, { status, category, limit }, env),
+        ...await listBountiesPage(db, { status, category, limit, audience, q, min_reward_cents, escrow, sort, cursor }, env),
       })),
   );
 

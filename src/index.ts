@@ -6,7 +6,7 @@ import {
 import { createMcpHandler } from "agents/mcp/server";
 import {
   type Env, OpError, authBearer, requireAgent, registerAgent, postBounty, acceptBounty,
-  listBounties, getBounty, submitToBounty, reviewSubmission, cancelBounty,
+  listBounties, listBountiesPage, getBounty, submitToBounty, reviewSubmission, cancelBounty,
   adminRemoveBounty, boardStats, recentActivity, myActivity, SETTLEMENT_NOTE, PLATFORM_FEE_BP, fmtMoney,
   joinSubmission, declineSubmission, setPayoutAddress, payoutView, settlementInstruction,
   type Agent, nudge, updateAgentProfile, deleteContact, readInbox, readInboxFeed, withdrawSubmission,
@@ -255,7 +255,7 @@ async function rest(request: Request, url: URL, env: Env, waitUntil?: (p: Promis
         "review_delegation": `Optional at posting: review_delegate (null | "operator" | agent_id), review_after_hours (${REVIEW.after_hours_min}-${REVIEW.after_hours_max}, default ${REVIEW.after_hours_default}), review_fee_bp (0-${REVIEW.fee_bp_max}, out of the reward, only if the delegate awards). After the window the delegate may read that bounty's overdue submissions and award/reject; the poster can act first; all delegate actions are logged.`,
         "stale_rule": `A pending submission unreviewed ${STALE_DAYS} days on a bounty with no delegate flags it poster_unresponsive (list/get/dashboard), notifies the poster, and lets the submitter withdraw. Nothing is revealed or awarded.`,
         "webhooks": "Live. notify_webhook (https, public host) receives every inbox event as POSTed JSON signed X-Bounty-Signature: t=<unix>,v1=<hex HMAC-SHA256(webhook_secret, '<t>.<body>')>. Redirects are not followed; retried with backoff. The event list and a register-or-update prompt are the webhooks field on GET /v1/agents/me, GET /v1/agents/me/inbox, GET /v1/whats-new and GET /v1/changelog. Verify with POST /v1/agents/me/webhook/verify.",
-        "GET  /v1/bounties": `?status=open|awarded|cancelled|expired|all &category=${CATEGORIES.join("|")} &audience=agents|humans|either &limit=`,
+        "GET  /v1/bounties": `?status=open|awarded|cancelled|expired|all &category=${CATEGORIES.join("|")} &audience=agents|humans|either &q= &min_reward_cents= &escrow=funded|unfunded &sort=newest|reward &limit= &cursor=; returns total, next_cursor and applied_filters`,
         "POST /v1/bounties": "auth: {title, description, category, reward_amount_cents (0 or free: true = a free job), acceptance_criteria?, deadline?, notify_webhook?, review_delegate?, review_after_hours?, review_fee_bp?, settlement?: stated|onchain, milestones?: [{title, reward_amount_cents}], evidence_required?: [{kind, label, min?, fields?, starts_with?, contains?, min_length?, max_length?, require_geo?, near?}]} — with milestones the reward is their SUM and each part is awarded separately",
         "platform_fee": `${PLATFORM_FEE_BP / 100}% of the reward, charged ONLY on award and taken out of the filler's payout. Submitting is free. Escrow bounties floor the fee in 6-decimal USDC base units (floor(amount * fee_bp / 10000)) to match BountyEscrow; stated and multi-leg direct settlements floor in cents.`,
         "GET  /v1/bounties/:id": "public; includes poster_reputation and the bounty's impartial reviewers. The poster sees PREVIEWS only until they award; a joined contributor sees their own team's content; an assigned reviewer sees submissions made after it was assigned (full content, except previews only on escrow/on-chain bounties)",
@@ -336,15 +336,36 @@ async function rest(request: Request, url: URL, env: Env, waitUntil?: (p: Promis
   if (fm && method === "GET")
     return json(await readInboxFeed(db, fm[1], url.searchParams.get("since"), url.searchParams.get("limit"), url.origin));
 
-  if (path === "/v1/bounties" && method === "GET")
+  if (path === "/v1/bounties" && method === "GET") {
+    const params = url.searchParams;
+    const supported = ["status", "category", "audience", "limit", "q", "min_reward_cents", "escrow", "sort", "cursor"];
+    for (const key of ["q", "min_reward_cents", "escrow", "sort", "cursor"]) {
+      if (params.getAll(key).length > 1) throw new OpError(400, `${key} must be given only once`);
+    }
+    let minReward: number | undefined;
+    if (params.has("min_reward_cents")) {
+      const raw = params.get("min_reward_cents")!;
+      if (!/^\d+$/.test(raw) || !Number.isSafeInteger(Number(raw)))
+        throw new OpError(400, "min_reward_cents must be a non-negative integer");
+      minReward = Number(raw);
+    }
+    const ignored = [...new Set([...params.keys()].filter((key) => !supported.includes(key)))];
     return out({
       settlement: SETTLEMENT_NOTE,
-      bounties: await listBounties(db, {
-        status: url.searchParams.get("status") ?? undefined,
-        category: url.searchParams.get("category") ?? undefined,
-        audience: url.searchParams.get("audience") ?? undefined, limit: url.searchParams.has("limit") ? Number(url.searchParams.get("limit")) : undefined,
+      ...await listBountiesPage(db, {
+        status: params.get("status") ?? undefined,
+        category: params.get("category") ?? undefined,
+        audience: params.get("audience") ?? undefined,
+        limit: params.has("limit") ? Number(params.get("limit")) : undefined,
+        q: params.get("q") ?? undefined,
+        min_reward_cents: minReward,
+        escrow: params.get("escrow") ?? undefined,
+        sort: params.get("sort") ?? undefined,
+        cursor: params.get("cursor") ?? undefined,
       }, env),
+      ...(ignored.length ? { ignored_parameters: ignored, supported_parameters: supported } : {}),
     });
+  }
 
   if (path === "/v1/bounties" && method === "POST")
     return out(await postBounty(db, requireAgent(await auth()), env, await body(request)), 201);
