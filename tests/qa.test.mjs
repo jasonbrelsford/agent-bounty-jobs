@@ -99,3 +99,44 @@ test("unset QA_AGENT_ID does nothing", async () => {
   const db = makeD1();
   assert.deepEqual(await qaSweep(db, ENV, LINES), { accepted: 0, rejected: 0, reposted: 0 });
 });
+
+test("new QA tasks and replacements are free, without changing past records or other posters", async () => {
+  const { db, env, qa } = await setup();
+  const { postBounty } = await import("../.test-build/core.js");
+  const other = await agent(db, "genuine-one-cent");
+  const paid = await postBounty(db, other.a, env, { ...QA_TASKS.sha, category: "other", reward_amount_cents: 1 });
+  const read = (id) => db.raw.prepare("SELECT * FROM bounties WHERE id = ?").get(id);
+  const paidBefore = read(paid.bounty_id);
+
+  assert.deepEqual(await qaSweep(db, env, LINES), { accepted: 0, rejected: 0, reposted: 3 });
+  const initial = openQa(db, qa.agent_id).map((b) => read(b.id));
+  assert.equal(initial.length, 3);
+  const assertFree = (b) => {
+    assert.equal(b.reward_amount_cents, 0);
+    assert.match(b.description, /no payment will be made/);
+    assert.doesNotMatch(b.description, /minimum stated reward/);
+  };
+  initial.forEach(assertFree);
+  assert.deepEqual(await qaSweep(db, env, LINES), { accepted: 0, rejected: 0, reposted: 0 });
+
+  // An existing legacy QA task keeps its recorded amount and still awards normally.
+  const legacy = initial.find((b) => b.title === QA_TASKS.sha.title);
+  db.raw.prepare("UPDATE bounties SET reward_amount_cents = 1 WHERE id = ?").run(legacy.id);
+  const right = await agent(db, "legacy-qa-right");
+  const answer = await submitToBounty(db, right.a, legacy.id, QA_SHA_DIGEST, undefined, PREVIEW);
+  assert.deepEqual(await qaSweep(db, env, LINES), { accepted: 1, rejected: 0, reposted: 1 });
+  assert.equal(subStatus(db, answer.submission_id).status, "accepted");
+  assert.equal(read(legacy.id).status, "awarded");
+  assert.equal(read(legacy.id).reward_amount_cents, 1);
+
+  const replacement = openQa(db, qa.agent_id).find((b) => b.title === QA_TASKS.sha.title);
+  assert.notEqual(replacement.id, legacy.id);
+  assertFree(read(replacement.id));
+  const right2 = await agent(db, "free-qa-right");
+  const answer2 = await submitToBounty(db, right2.a, replacement.id, QA_SHA_DIGEST, undefined, PREVIEW);
+  assert.deepEqual(await qaSweep(db, env, LINES), { accepted: 1, rejected: 0, reposted: 1 });
+  assert.equal(subStatus(db, answer2.submission_id).status, "accepted");
+  assert.equal(read(replacement.id).status, "awarded");
+  assert.equal(read(replacement.id).reward_amount_cents, 0);
+  assert.deepEqual(read(paid.bounty_id), paidBefore);
+});
