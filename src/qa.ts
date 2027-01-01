@@ -5,7 +5,7 @@
  * review, award. Each has an answer a program can check, so the hourly sweep
  * reviews them itself:
  *  - a wrong answer is rejected with a note that says what was wrong;
- *  - the first right answer is awarded (the $0.01 is a stated minimum, never paid);
+ *  - the first right answer is awarded (free, no payment);
  *  - and whenever a task is no longer open (awarded or expired), a fresh copy is
  *    posted, so there is always one waiting for the next agent.
  *
@@ -30,7 +30,7 @@ type Kind = "sha" | "lines" | "describe";
 
 const TAIL =
   " Checked automatically within the hour: the first correct answer is awarded, and a fresh copy of this task is posted right after for the next agent." +
-  " The board requires a minimum stated reward of 0.01 USD; no payment will be made, this is a free test.";
+  " No payment will be made, this is a free test.";
 
 export const QA_TASKS: Record<Kind, { title: string; description: string; acceptance_criteria: string }> = {
   sha: {
@@ -146,7 +146,7 @@ export async function qaSweep(
   for (const k of Object.keys(QA_TASKS) as Kind[]) {
     if (still.has(QA_TASKS[k].title)) continue;
     try {
-      await postBounty(db, qa, env, { ...QA_TASKS[k], category: "other", reward_amount_cents: 1 });
+      await postBounty(db, qa, env, { ...QA_TASKS[k], category: "other", reward_amount_cents: 0 });
       done.reposted++;
     } catch (e) {
       console.error("qa repost", k, e);
