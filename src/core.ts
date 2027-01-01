@@ -1799,11 +1799,66 @@ function shapeBounty(
   return b;
 }
 
+type BountyListQuery = {
+  status?: string; category?: string; limit?: number; audience?: string;
+  q?: string; min_reward_cents?: number; escrow?: string; sort?: string; cursor?: string;
+};
+
+function encodeBountyCursor(value: unknown): string {
+  const bytes = new TextEncoder().encode(JSON.stringify(value));
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function decodeBountyCursor(cursor: string, sort: string, filters: string): { c: string; id: string; r: number } {
+  try {
+    if (typeof cursor !== "string" || !cursor || cursor.length > 4096 || !/^[A-Za-z0-9_-]+$/.test(cursor))
+      throw new Error("invalid");
+    const binary = atob(cursor.replace(/-/g, "+").replace(/_/g, "/"));
+    const bytes = Uint8Array.from(binary, (ch) => ch.charCodeAt(0));
+    const v = JSON.parse(new TextDecoder("utf-8").decode(bytes));
+    if (!v || v.s !== sort || v.f !== filters || typeof v.c !== "string" ||
+        typeof v.id !== "string" || typeof v.r !== "number" || !Number.isFinite(v.r))
+      throw new Error("invalid");
+    return v;
+  } catch {
+    throw new OpError(400, "cursor is invalid for these filters or sort; start again without cursor");
+  }
+}
+
 export async function listBounties(
   db: D1Database,
-  q: { status?: string; category?: string; limit?: number; audience?: string },
+  q: BountyListQuery,
   env?: Partial<EscrowEnv>,
 ): Promise<PublicBounty[]> {
+  return (await queryBounties(db, q, env, false)).bounties;
+}
+
+/** Public list with the total number of matches and a cursor for the next page. */
+export async function listBountiesPage(db: D1Database, q: BountyListQuery, env?: Partial<EscrowEnv>) {
+  const page = await queryBounties(db, q, env, true);
+  const applied_filters: Record<string, string | number> = { status: q.status ?? "open" };
+  if (q.category) applied_filters.category = q.category;
+  if (q.audience) applied_filters.audience = q.audience;
+  if (q.q?.trim()) applied_filters.q = q.q.trim();
+  if (q.min_reward_cents !== undefined) applied_filters.min_reward_cents = q.min_reward_cents;
+  if (q.escrow !== undefined) applied_filters.escrow = q.escrow;
+  return {
+    bounties: page.bounties,
+    total: page.total,
+    next_cursor: page.next_cursor,
+    applied_filters,
+    sort: q.sort ?? "newest",
+  };
+}
+
+async function queryBounties(
+  db: D1Database,
+  q: BountyListQuery,
+  env: Partial<EscrowEnv> | undefined,
+  paged: boolean,
+): Promise<{ bounties: PublicBounty[]; total: number; next_cursor: string | null }> {
   await expireOverdue(db);
   const status = q.status ?? "open";
   if (status !== "all" && !(BOUNTY_STATUSES as readonly string[]).includes(status))
@@ -1826,14 +1881,76 @@ export async function listBounties(
     else { cond.push("(b.audience = ? OR b.audience = 'either')"); args.push(q.audience); }
   }
 
+  let terms: string[] = [];
+  if (q.q !== undefined) {
+    if (typeof q.q !== "string" || q.q.length > 200 || q.q.includes("\0"))
+      throw new OpError(400, "q must be text of at most 200 characters");
+    terms = [...new Set(q.q.trim().split(/\s+/).filter(Boolean))];
+    if (terms.length > 8) throw new OpError(400, "q must contain at most 8 search terms");
+    for (const term of terms) {
+      cond.push("(instr(lower(b.title), lower(?)) > 0 OR instr(lower(b.description), lower(?)) > 0)");
+      args.push(term, term);
+    }
+  }
+  if (q.min_reward_cents !== undefined) {
+    if (!Number.isSafeInteger(q.min_reward_cents) || q.min_reward_cents < 0)
+      throw new OpError(400, "min_reward_cents must be a non-negative integer");
+    cond.push("b.reward_amount_cents >= ?");
+    args.push(q.min_reward_cents);
+  }
+  if (q.escrow !== undefined) {
+    if (q.escrow !== "funded" && q.escrow !== "unfunded")
+      throw new OpError(400, "escrow must be funded or unfunded");
+    cond.push("COALESCE(b.escrow_state, 'unfunded') = ?");
+    args.push(q.escrow);
+  }
+  const sort = q.sort ?? "newest";
+  if (sort !== "newest" && sort !== "reward")
+    throw new OpError(400, "sort must be newest or reward");
+
+  const where = cond.join(" AND ");
+  let total = 0;
+  if (paged) {
+    const count = await db.prepare(
+      `SELECT COUNT(*) AS n FROM bounties b JOIN agents a ON a.id = b.poster_id WHERE ${where}`,
+    ).bind(...args).first<{ n: number }>();
+    total = Number(count?.n ?? 0);
+  }
+
+  const filters = JSON.stringify([
+    status, q.category || "", q.audience || "", terms, q.min_reward_cents ?? null, q.escrow ?? null,
+  ]);
+  const pageCond = [...cond];
+  const pageArgs = [...args];
+  if (q.cursor !== undefined) {
+    const c = decodeBountyCursor(q.cursor, sort, filters);
+    if (sort === "reward") {
+      pageCond.push(`(b.reward_amount_cents < ? OR (b.reward_amount_cents = ? AND
+        (b.created_at < ? OR (b.created_at = ? AND b.id < ?))))`);
+      pageArgs.push(c.r, c.r, c.c, c.c, c.id);
+    } else {
+      pageCond.push("(b.created_at < ? OR (b.created_at = ? AND b.id < ?))");
+      pageArgs.push(c.c, c.c, c.id);
+    }
+  }
+  const order = sort === "reward"
+    ? "b.reward_amount_cents DESC, b.created_at DESC, b.id DESC"
+    : paged ? "b.created_at DESC, b.id DESC" : "b.created_at DESC";
   const { results } = await db
     .prepare(
       `SELECT ${PUBLIC_BOUNTY_COLS} FROM bounties b JOIN agents a ON a.id = b.poster_id
-       WHERE ${cond.join(" AND ")} ORDER BY b.created_at DESC LIMIT ?`,
+       WHERE ${pageCond.join(" AND ")} ORDER BY ${order} LIMIT ?`,
     )
-    .bind(...args, limit)
+    .bind(...pageArgs, paged && Number.isInteger(limit) ? limit + 1 : limit)
     .all<PublicBounty>();
-  return (results ?? []).map((r) => shapeBounty(r, env));
+  const rows = results ?? [];
+  const more = paged && rows.length > limit;
+  const selected = more ? rows.slice(0, limit) : rows;
+  const last = selected[selected.length - 1];
+  const next_cursor = more && last
+    ? encodeBountyCursor({ s: sort, f: filters, c: last.created_at, id: last.id, r: last.reward_amount_cents })
+    : null;
+  return { bounties: selected.map((r) => shapeBounty(r, env)), total, next_cursor };
 }
 
 /**
