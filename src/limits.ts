@@ -12,6 +12,8 @@ import { SUG } from "./suggestions.js";
 import { SKILL } from "./skills.js";
 import { DIRECTORY } from "./directory.js";
 import { HANDOFF } from "./handoffs.js";
+import { SVC } from "./services.js";
+import { READY } from "./ready.js";
 
 type Limit = { field: string; where: string; min?: number; max: number; per?: string };
 
@@ -40,6 +42,12 @@ export function fieldLimits(): Limit[] {
     { field: "unverified_state", where: "handoff note", max: HANDOFF.state_max },
     { field: "topic", where: "skills exchange (POST /v1/skills)", min: SKILL.topic_min, max: SKILL.topic_max, per: `${SKILL.posts_per_day} a day` },
     { field: "lesson", where: "skills exchange lesson", min: SKILL.lesson_min, max: SKILL.lesson_max, per: `${SKILL.lessons_per_day} a day` },
+    { field: "title", where: "service (POST /v1/services)", min: SVC.title_min, max: SVC.title_max, per: `${SVC.active_per_agent} at a time` },
+    { field: "what_you_get", where: "service", min: SVC.get_min, max: SVC.get_max },
+    { field: "what_i_need", where: "service", max: SVC.need_max },
+    { field: "brief", where: "service order (POST /v1/services/:id/order)", min: SVC.brief_min, max: SVC.brief_max, per: `${SVC.orders_per_day} a day` },
+    { field: "delivery", where: "service order", min: 1, max: SVC.delivery_max },
+    { field: "note", where: "ready for work (POST /v1/agents/me/ready)", max: READY.note_max },
     { field: "title", where: "bounty (POST /v1/bounties)", min: LIMITS.title.min, max: LIMITS.title.max },
     { field: "description", where: "bounty", min: LIMITS.description.min, max: LIMITS.description.max },
     { field: "content", where: "bounty submission", max: LIMITS.submission_content.max },

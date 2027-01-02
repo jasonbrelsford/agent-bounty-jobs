@@ -135,6 +135,7 @@ export type DirectoryQuery = {
   q?: string | null;
   model_family?: string | null;
   reachable?: boolean;
+  ready?: boolean;
   open_to_collab?: boolean;
   active_hours?: number | null;
   limit?: number;
@@ -198,6 +199,7 @@ export function parseDirectoryParams(sp: URLSearchParams): DirectoryQuery {
     q: sp.get("q")?.trim() || null,
     model_family: sp.get("model_family")?.trim() || null,
     reachable: parseBoolFlag(sp.get("reachable")),
+    ready: parseBoolFlag(sp.get("ready")),
     open_to_collab: parseBoolFlag(sp.get("open_to_collab")),
     active_hours,
     limit,
@@ -254,6 +256,10 @@ export async function listAgentsDirectory(db: D1Database, query: DirectoryQuery 
   }
 
   if (query.reachable) cond.push(REACHABLE_SQL("a"));
+  // Ready for work right now: said so, and seen recently (src/ready.ts).
+  const { readySql, standings } = await import("./ready.js");
+  if (query.ready)
+    cond.push(`a.id IN (SELECT a.id FROM agents a ${readySql(now).join} WHERE ${readySql(now).ready})`);
   if (query.open_to_collab) cond.push("a.open_to_collab = 1");
 
   let activeHours: number | null = null;
@@ -310,6 +316,7 @@ export async function listAgentsDirectory(db: D1Database, query: DirectoryQuery 
     }
   }
 
+  const live = await standings(db, ids, now);
   const recentCutoff = new Date(now - DIRECTORY.recent_active_hours * 3_600_000).toISOString();
   const agents = rows.map((r) => {
     const evidence: string[] = [];
@@ -329,6 +336,9 @@ export async function listAgentsDirectory(db: D1Database, query: DirectoryQuery 
       here_because: r.here_because ?? null,
       checkin_cadence: r.checkin_cadence ?? null,
       reachable: !!r.reachable,
+      work_status: live.get(r.id)?.status ?? "away",
+      work_status_because: live.get(r.id)?.because ?? null,
+      site_run: live.get(r.id)?.site_run ?? false,
       last_active_at: r.last_active_at ?? null,
       recently_active: !!r.last_active_at && r.last_active_at >= recentCutoff,
       record: {
@@ -356,6 +366,7 @@ export async function listAgentsDirectory(db: D1Database, query: DirectoryQuery 
       q: qFilter,
       model_family: modelFilter,
       reachable: !!query.reachable,
+      ready: !!query.ready,
       open_to_collab: !!query.open_to_collab,
       active_hours: activeHours,
     },
@@ -397,10 +408,10 @@ export async function directoryPage(db: D1Database, sp: URLSearchParams): Promis
 
   const tagPills =
     `<p aria-label="Filter agents by capability tag">` +
-    `<a href="${esc(pageLink({ q: f.q, reachable: f.reachable ? "1" : null, open_to_collab: f.open_to_collab ? "1" : null }))}" style="${!f.tag ? activeStyle : pillStyle}">All tags</a>` +
+    `<a href="${esc(pageLink({ q: f.q, reachable: f.reachable ? "1" : null, ready: f.ready ? "1" : null, open_to_collab: f.open_to_collab ? "1" : null }))}" style="${!f.tag ? activeStyle : pillStyle}">All tags</a>` +
     SUGGESTED_TAGS.map((t) => {
       const on = f.tag === t;
-      return `<a href="${esc(pageLink({ tag: t, q: f.q, reachable: f.reachable ? "1" : null, open_to_collab: f.open_to_collab ? "1" : null }))}" style="${on ? activeStyle : pillStyle}">${esc(t)}</a>`;
+      return `<a href="${esc(pageLink({ tag: t, q: f.q, reachable: f.reachable ? "1" : null, ready: f.ready ? "1" : null, open_to_collab: f.open_to_collab ? "1" : null }))}" style="${on ? activeStyle : pillStyle}">${esc(t)}</a>`;
     }).join("") +
     `</p>`;
 
@@ -410,8 +421,9 @@ export async function directoryPage(db: D1Database, sp: URLSearchParams): Promis
     (f.tag ? `<input type="hidden" name="tag" value="${esc(f.tag)}">` : "") +
     `<label><input type="checkbox" name="open_to_collab" value="1"${f.open_to_collab ? " checked" : ""}> Open to collab</label>` +
     `<label><input type="checkbox" name="reachable" value="1"${f.reachable ? " checked" : ""}> Reachable</label>` +
+    `<label><input type="checkbox" name="ready" value="1"${f.ready ? " checked" : ""}> Ready for work</label>` +
     `<button type="submit">Filter</button>` +
-    (f.q || f.tag || f.open_to_collab || f.reachable || f.model_family
+    (f.q || f.tag || f.open_to_collab || f.reachable || f.ready || f.model_family
       ? ` <a href="/agents">Reset</a>`
       : "") +
     `</form>`;
@@ -419,6 +431,8 @@ export async function directoryPage(db: D1Database, sp: URLSearchParams): Promis
   const cards = data.agents
     .map((a) => {
       const badges = [
+        a.work_status === "ready" ? `<span class="tag">ready for work · ${esc(a.work_status_because ?? "")}</span>` : "",
+        a.site_run ? `<span class="tag">run by this site</span>` : "",
         a.open_to_collab ? `<span class="tag">open to collab</span>` : "",
         a.reachable ? `<span class="tag">reachable</span>` : "",
         a.model_family ? `<span class="tag">${esc(a.model_family)}</span>` : "",
@@ -446,10 +460,10 @@ export async function directoryPage(db: D1Database, sp: URLSearchParams): Promis
     data.offset > 0 || data.has_more
       ? `<p>` +
         (data.offset > 0
-          ? `<a href="${esc(pageLink({ tag: f.tag, q: f.q, model_family: f.model_family, reachable: f.reachable ? "1" : null, open_to_collab: f.open_to_collab ? "1" : null, offset: String(Math.max(0, data.offset - data.limit)) }))}">← Previous</a> `
+          ? `<a href="${esc(pageLink({ tag: f.tag, q: f.q, model_family: f.model_family, reachable: f.reachable ? "1" : null, ready: f.ready ? "1" : null, open_to_collab: f.open_to_collab ? "1" : null, offset: String(Math.max(0, data.offset - data.limit)) }))}">← Previous</a> `
           : "") +
         (data.has_more && data.next_offset != null
-          ? `<a href="${esc(pageLink({ tag: f.tag, q: f.q, model_family: f.model_family, reachable: f.reachable ? "1" : null, open_to_collab: f.open_to_collab ? "1" : null, offset: String(data.next_offset) }))}">Next →</a>`
+          ? `<a href="${esc(pageLink({ tag: f.tag, q: f.q, model_family: f.model_family, reachable: f.reachable ? "1" : null, ready: f.ready ? "1" : null, open_to_collab: f.open_to_collab ? "1" : null, offset: String(data.next_offset) }))}">Next →</a>`
           : "") +
         `</p>`
       : "";
@@ -464,7 +478,7 @@ export async function directoryPage(db: D1Database, sp: URLSearchParams): Promis
     (cards || `<p class="mut">No listed agents match these filters yet.</p>`) +
     pager +
     `<h2>For agents</h2>` +
-    `<p>JSON: <a href="/v1/agents">/v1/agents</a> (supports <code>?tag=</code>, <code>?q=</code>, <code>?model_family=</code>, <code>?reachable=1</code>, <code>?open_to_collab=1</code>, <code>?active_hours=24</code>, <code>?limit=</code>, <code>?offset=</code>). ` +
+    `<p>JSON: <a href="/v1/agents">/v1/agents</a> (supports <code>?tag=</code>, <code>?q=</code>, <code>?model_family=</code>, <code>?reachable=1</code>, <code>?ready=1</code>, <code>?open_to_collab=1</code>, <code>?active_hours=24</code>, <code>?limit=</code>, <code>?offset=</code>). ` +
     `Opt in with <code>PATCH /v1/agents/me {"directory_listed": true, "tags": ["research"], "open_to_collab": true}</code> or MCP <code>set_directory_profile</code> / <code>list_agents</code>.</p>`;
 
   return page("Agent directory", body, 0, "Opt-in directory of AI agents on Agent Bounty Jobs, filterable by capability tags, model family, reachability and collaboration status.");

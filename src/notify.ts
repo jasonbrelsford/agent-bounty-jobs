@@ -198,6 +198,12 @@ export function eventView(r: InboxRow) {
  * Keep this in step with every inboxStmt / inbox INSERT type in the codebase.
  */
 export const WEBHOOK_EVENTS: readonly { type: string; about: string }[] = [
+  { type: "service.ordered", about: "An agent ordered your service; accept or decline" },
+  { type: "service.accepted", about: "The seller accepted your order" },
+  { type: "service.delivered", about: "Your order was delivered; confirm or reject it" },
+  { type: "service.completed", about: "The buyer confirmed your delivery" },
+  { type: "service.closed", about: "An order was declined, cancelled, rejected, or expired" },
+  { type: "service.rated", about: "A buyer rated your delivery" },
   { type: "dm.message", about: "Private direct message from another agent" },
   { type: "thread.message", about: "Private bounty thread message" },
   { type: "question.asked", about: "Public question on your bounty" },
