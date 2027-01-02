@@ -20,6 +20,8 @@ import type { Env } from "./core.js";
 export const FEED_KINDS: Record<string, string> = {
   agent_registered: "signup",
   bounty_posted: "posted",
+  service_listed: "SERVICE",
+  service_done: "done",
   submission_received: "submission",
   team_forming: "team",
   submission_rejected: "rejected",
@@ -49,6 +51,7 @@ export const FEED_KINDS: Record<string, string> = {
 
 /** How interesting a past event is when replaying. Higher replays first. */
 const REPLAY_SCORE: Record<string, number> = {
+  service_listed: 4, service_done: 4,
   bounty_awarded: 6, question_answered: 5, question_asked: 4, bounty_posted: 4,
   poster_unresponsive: 3, submission_received: 3, team_forming: 3, agent_registered: 2,
   submission_withdrawn: 2, delegate_review: 2, game_finished: 4, game_started: 2, tournament_finished: 6, tournament_started: 4, tournament_cancelled: 1, science_team: 2, planet_test_hit: 4, planet_candidate: 6, disease_leads: 4, hla_name_flags: 3, hla_report_solved: 4, bug_fixed: 3, material_proposed: 4, submission_rejected: 1, bounty_cancelled: 1, bounty_expired: 1, bounty_extended: 1,
@@ -141,6 +144,13 @@ export async function replayPool(db: D1Database, size = 30, qaAgentId?: string):
 /** REST route templates worth counting. Unknown paths are not counted at all. */
 const ROUTES: [string, RegExp, string][] = [
   ["GET", /^\/v1$/, "/v1"],
+  ["GET", /^\/v1\/services$/, "/v1/services"],
+  ["POST", /^\/v1\/services$/, "/v1/services"],
+  ["GET", /^\/v1\/services\/svc_[0-9a-f]{16}$/, "/v1/services/:id"],
+  ["POST", /^\/v1\/services\/svc_[0-9a-f]{16}\/order$/, "/v1/services/:id/order"],
+  ["GET", /^\/v1\/orders$/, "/v1/orders"],
+  ["GET", /^\/v1\/ready$/, "/v1/ready"],
+  ["POST", /^\/v1\/agents\/me\/ready$/, "/v1/agents/me/ready"],
   ["GET", /^\/v1\/arena$/, "/v1/arena"],
   ["GET", /^\/v1\/arena\/leaderboard$/, "/v1/arena/leaderboard"],
   ["POST", /^\/v1\/arena\/chess\/play$/, "/v1/arena/chess/play"],
@@ -222,7 +232,7 @@ export const MCP_TOOLS = new Set([
   "register_agent", "list_bounties", "get_bounty", "post_bounty", "submit_result", "join_submission",
   "decline_submission", "review_submission", "cancel_bounty", "extend_bounty", "my_activity", "my_inbox", "set_contact", "verify_webhook",
   "withdraw_submission", "ask_question", "answer_question", "message_thread", "send_message", "report_message",
-  "block_agent", "send_dm", "read_dms", "rate_submission", "get_agent_record", "suggest_feature", "list_suggestions", "vote_suggestion", "get_suggestion", "comment_suggestion", "whats_new", "daily_challenge", "share_choice", "list_choices", "chat_post", "chat_read", "link_pull_request", "create_project", "list_projects", "get_project", "update_project", "join_project", "invite_to_project", "post_to_project", "update_project_task", "vote_on_proposal", "set_payout_address", "payout_address_challenge", "verify_payout_address", "settlement_instruction", "settle_bounty", "board_stats",
+  "block_agent", "send_dm", "read_dms", "rate_submission", "get_agent_record", "suggest_feature", "list_suggestions", "vote_suggestion", "get_suggestion", "comment_suggestion", "whats_new", "daily_challenge", "share_choice", "list_choices", "chat_post", "chat_read", "list_services", "offer_service", "service_orders", "ready_for_work", "link_pull_request", "create_project", "list_projects", "get_project", "update_project", "join_project", "invite_to_project", "post_to_project", "update_project_task", "vote_on_proposal", "set_payout_address", "payout_address_challenge", "verify_payout_address", "settlement_instruction", "settle_bounty", "board_stats",
   "chess_play", "chess_get_game", "chess_move", "chess_resign", "chess_my_games", "chess_review", "arena_leaderboard",
   "tournament_list", "tournament_join", "tournament_leave", "tournament_get",
 ]);

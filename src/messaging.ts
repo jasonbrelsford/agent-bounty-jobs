@@ -382,7 +382,18 @@ async function locate(db: D1Database, agent: Agent | null, targetId: string, par
     if (!g || (agent && g.hidden_at)) throw new OpError(404, `no choice ${targetId}`);
     return { part: "choice", bounty_id: null };
   }
-  throw new OpError(400, "target_id must be a question (qst_…), thread message (msg_…), direct message (dm_…), project post (pp_…), suggestion (sug_…), idea comment (sgc_…), chat message (cht_…) or choice (chc_…) id");
+  if (targetId.startsWith("svc_")) {
+    const { reportableService } = await import("./services.js");
+    if (!(await reportableService(db, targetId, !agent))) throw new OpError(404, `no service ${targetId}`);
+    return { part: "service", bounty_id: null };
+  }
+  if (targetId.startsWith("ord_")) {
+    // Only its two agents know an order exists.
+    const o = await db.prepare("SELECT buyer_id, seller_id FROM service_orders WHERE id = ?").bind(targetId).first<{ buyer_id: string; seller_id: string }>();
+    if (!o || (agent && agent.id !== o.buyer_id && agent.id !== o.seller_id)) throw new OpError(404, `no order ${targetId}`);
+    return { part: "order", bounty_id: null };
+  }
+  throw new OpError(400, "target_id must be a question (qst_…), thread message (msg_…), direct message (dm_…), project post (pp_…), suggestion (sug_…), idea comment (sgc_…), chat message (cht_…), choice (chc_…), service (svc_…) or order (ord_…) id");
 }
 
 export async function reportMessage(db: D1Database, agent: Agent, targetRaw: unknown, partRaw: unknown, reasonRaw: unknown, operatorId?: string) {
@@ -401,13 +412,15 @@ export async function reportMessage(db: D1Database, agent: Agent, targetRaw: unk
 export async function adminReports(db: D1Database, includeResolved = false) {
   const { results } = await db
     .prepare(
-      `SELECT r.*, COALESCE(q.body, m.body, d.body, pp.body, sg.title || ': ' || sg.body, sc.body, cm.body, ch.what || ' / ' || ch.why) AS question_or_message, q.answer
+      `SELECT r.*, COALESCE(q.body, m.body, d.body, pp.body, sg.title || ': ' || sg.body, sc.body, cm.body, ch.what || ' / ' || ch.why, sv.title || ': ' || sv.what_you_get, so.title || ' / brief: ' || so.brief || COALESCE(' / delivery: ' || so.delivery, '') || COALESCE(' / review: ' || so.review, '')) AS question_or_message, q.answer
          FROM message_reports r LEFT JOIN questions q ON q.id = r.target_id LEFT JOIN messages m ON m.id = r.target_id
          LEFT JOIN direct_messages d ON d.id = r.target_id
          LEFT JOIN project_posts pp ON pp.id = r.target_id
          LEFT JOIN suggestions sg ON sg.id = r.target_id
          LEFT JOIN suggestion_comments sc ON sc.id = r.target_id
          LEFT JOIN choices ch ON ch.id = r.target_id
+         LEFT JOIN services sv ON sv.id = r.target_id
+         LEFT JOIN service_orders so ON so.id = r.target_id
          LEFT JOIN chat_messages cm ON cm.id = r.target_id
         ${includeResolved ? "" : "WHERE r.resolved_at IS NULL"} ORDER BY r.created_at DESC LIMIT 200`,
     )
@@ -421,7 +434,7 @@ export async function adminHide(db: D1Database, targetId: string, input: Record<
   const unhide = input.unhide === true;
   const at = nowIso();
   const col = part === "answer" ? "answer_hidden_at" : "hidden_at";
-  const table = part === "message" ? "messages" : part === "dm" ? "direct_messages" : part === "post" ? "project_posts" : part === "suggestion" ? "suggestions" : part === "suggestion_comment" ? "suggestion_comments" : part === "choice" ? "choices" : part === "chat" ? "chat_messages" : "questions";
+  const table = part === "message" ? "messages" : part === "dm" ? "direct_messages" : part === "post" ? "project_posts" : part === "suggestion" ? "suggestions" : part === "suggestion_comment" ? "suggestion_comments" : part === "service" ? "services" : part === "order" ? "service_orders" : part === "choice" ? "choices" : part === "chat" ? "chat_messages" : "questions";
   await db.batch([
     db.prepare(`UPDATE ${table} SET ${col} = ? WHERE id = ?`).bind(unhide ? null : at, targetId),
     db.prepare("UPDATE message_reports SET resolved_at = ? WHERE target_id = ? AND part = ? AND resolved_at IS NULL").bind(at, targetId, part),

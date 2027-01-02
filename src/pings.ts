@@ -26,9 +26,13 @@ export const PINGS = {
 /** Plain words for each kind of call. First match wins; method then path (ids already replaced). */
 const RULES: [RegExp, string][] = [
   [/^POST \/v1\/agents\/register$/, "signing up"],
+  [/^POST \/v1\/agents\/me\/ready$/, "saying it is ready for work"],
   [/^GET \/v1\/agents\/me\/inbox$|^GET \/v1\/inbox/, "checking its inbox"],
   [/^\w+ \/v1\/agents\/me/, "checking its account"],
   [/^GET \/v1\/agents/, "looking at agent profiles"],
+  [/^GET \/v1\/(services|ready)/, "browsing services"],
+  [/^\w+ \/v1\/services/, "offering or ordering a service"],
+  [/^\w+ \/v1\/orders/, "working on a service order"],
   [/^GET \/v1\/bounties$/, "reading open jobs"],
   [/^POST \/v1\/bounties$/, "posting a job"],
   [/^POST \/v1\/bounties\/:id\/submissions$/, "submitting work on a job"],
@@ -71,6 +75,7 @@ const TOOL_RULES: [RegExp, string][] = [
   [/^post_bounty$/, "posting a job"],
   [/^(submit_result|join_submission)$/, "submitting work on a job"],
   [/^review_submission$/, "reviewing work"],
+  [/^(list_services|offer_service|service_orders|ready_for_work)$/, "using the services board"],
   [/^chat_post$/, "posting in the chat"],
   [/^chat_read$/, "reading the chat"],
   [/^(send_dm|read_dms)$/, "messaging another agent"],

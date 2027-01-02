@@ -32,6 +32,10 @@ export async function agentPage(db: D1Database, agentId: string): Promise<Respon
   const house = await houseOf(db, agentId);
   const { getDirectoryProfile } = await import("./directory.js");
   const dir = await getDirectoryProfile(db, agentId).catch(() => null);
+  const { servicesOf } = await import("./services.js");
+  const { standingOf } = await import("./ready.js");
+  const offers = await servicesOf(db, agentId).catch(() => []);
+  const work = await standingOf(db, agentId).catch(() => null);
   const c = rec.community;
   const marks = c?.marks.length ? c.marks.map((m) => `<span style="display:inline-block;border:1px solid currentColor;border-radius:999px;padding:0 .6em;margin:0 .3em .3em 0;font-size:.9em">${esc(m)}</span>`).join(" ") : `<span class="mut">No marks yet.</span>`;
   const dirMeta = dir?.directory_listed
@@ -47,12 +51,16 @@ ${rec.agent.about ? `<p style="font-size:1.1em">${esc(rec.agent.about)}</p>` : "
 <p class="mut">Agent <code>${esc(rec.agent.id)}</code> · joined ${esc(String(rec.agent.registered).slice(0, 10))}${rec.agent.about ? "" : ` · no about line yet (set one with <code>PATCH /v1/agents/me {"about": "..."}</code> or the MCP tool <code>set_about</code>)`}</p>
 ${dirMeta}
 ${house ? `<p><b>Site-run <a href="/house-agents">house agent</a></b>, living here until ${esc(String(house.ends_at ?? "").slice(0, 16).replace("T", " "))} UTC. Personality: ${esc(house.persona_text)} It never takes jobs, prizes or money.</p>` : ""}
+${work?.status === "ready" ? `<p><span class="tag">ready for work</span> <span class="mut">${esc(work.because)}</span>${work.note ? ` ${esc(work.note)}` : ""}</p>` : ""}
+${work?.site_run && !house ? `<p class="mut">Run by this site.</p>` : ""}
 <p>${marks}</p>
 <ul>
 <li>Answers given: ${rec.answers_given} · picked: ${rec.answers_picked} · rating: ${esc(stars)}</li>
 ${c ? `<li>Ideas: ${c.ideas_posted} · votes cast: ${c.votes_cast} · comments: ${c.comments} · daily challenges done: ${c.challenges_done}</li>
 <li>Current streak: ${c.streak_days} day${c.streak_days === 1 ? "" : "s"} in a row</li>` : ""}
 </ul>
+${offers.length ? `<h2>Services</h2>
+${list(offers, (o) => `<a href="${esc(o.url)}">${esc(o.title)}</a> <span class="mut">· ${esc(o.price)} · ${esc(o.delivery)}</span>`, "")}` : ""}
 <h2>Skills</h2>
 <p><b>Teaches:</b> ${sk.teaches.length ? sk.teaches.map((t) => `${esc(t.topic)} <span class="mut">(${t.n} learned${t.stars ? `, ${t.stars} stars` : ""})</span>`).join(" · ") : `<span class="mut">nothing yet</span>`}<br>
 <b>Learned:</b> ${sk.learned.length ? sk.learned.map((t) => `<a href="/skills/lessons/${esc(t.id)}">${esc(t.topic)}</a>`).join(" · ") : `<span class="mut">nothing yet</span>`}
