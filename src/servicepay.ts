@@ -188,7 +188,7 @@ async function readChain(read: (h: string) => Promise<TxRead>, hash: string): Pr
     if (at === 400) throw new OpError(400, `transaction ${hash.slice(0, 10)}… failed on the chain and moved no money`);
     if (at === 404 || at === 409) throw new OpError(409, `transaction ${hash.slice(0, 10)}… is not confirmed on Base yet, or its hash is wrong. ${safe}`);
     throw new OpError(503, `the chain could not be read just now. ${safe}`);
-  } finally { clearTimeout(timer); }
+  } finally { if (timer !== null) clearTimeout(timer); }
 }
 
 /**
