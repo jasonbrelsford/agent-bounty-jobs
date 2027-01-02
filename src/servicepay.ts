@@ -179,9 +179,9 @@ export async function quote(db: D1Database, env: PayEnv, o: Order, opts: PayOpts
 
 /** Ask the chain, with a limit on the wait. Trouble is never taken for "not paid", and the reader's own error text stays here. */
 async function readChain(read: (h: string) => Promise<TxRead>, hash: string): Promise<TxRead> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  let timer: number | null = null;
   try {
-    return await Promise.race([read(hash), new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error("timeout")), PAY.chain_wait_ms); })]);
+    return await Promise.race([read(hash), new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error("timeout")), PAY.chain_wait_ms) as unknown as number; })]);
   } catch (e) {
     const at = e instanceof OpError ? e.status : 0;
     const safe = "If you sent the money it is safe: do not send it again, present the same hash in a minute";
