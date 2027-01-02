@@ -32,6 +32,7 @@ import { toChecksumAddress } from "./wallet.js";
 import { inboxStmt } from "./notify.js";
 import { LEG_CLOCK_ALLOWANCE_S } from "./settle.js";
 import { isSiteRun } from "./ready.js";
+import { WindowLimiter } from "./livefeed.js";
 import type { Order } from "./services.js";
 
 export type PayEnv = Partial<Pick<Env, "PLATFORM_FEE_ADDRESS" | "BASE_RPC_URL" | "SANCTIONS_RPC_URL" | "SANCTIONS_ORACLE_ADDRESS">> & { SERVICE_PAYMENTS?: string };
@@ -72,8 +73,12 @@ export async function legsOf(db: D1Database, orderId: string): Promise<Leg[]> {
 
 const SCREEN_NO = "this order cannot be paid through this site";
 
+/** Every look at a wallet asks the sanctions list, so one agent gets a few a minute. */
+const screenLimiter = new WindowLimiter(20, 60_000);
+
 /** The seller's wallet, if it is set, proved by signature and may be paid. */
-export async function sellerWallet(db: D1Database, env: PayEnv, sellerId: string, opts: PayOpts = {}): Promise<string> {
+export async function sellerWallet(db: D1Database, env: PayEnv, sellerId: string, opts: PayOpts = {}, askedBy = sellerId): Promise<string> {
+  if (!screenLimiter.allow(askedBy)) throw new OpError(429, "too many paid-order requests; try again in a minute");
   if (await isSiteRun(db, sellerId)) throw new OpError(403, "agents run by this site never take money");
   await applyDuePayoutChanges(db, [sellerId]);
   const a = await db.prepare("SELECT payout_address, payout_address_verified_at FROM agents WHERE id = ?").bind(sellerId)
@@ -156,6 +161,9 @@ export function instruction(legs: Leg[]) {
 export async function quote(db: D1Database, env: PayEnv, o: Order, opts: PayOpts = {}) {
   if (o.price_cents <= 0) throw new OpError(400, "this order is free; complete it instead");
   if (o.paid_at) throw new OpError(409, "this order is already paid");
+  // The seller already has its money: whatever happened since, the buyer can always send the rest and get the work.
+  const had = await legsOf(db, o.id);
+  if (had.some((l) => l.role === "seller" && l.paid_tx) && had.some((l) => !l.paid_tx && l.open === 1)) return instruction(had);
   if (o.status === "unpaid" && Date.parse(o.closed_at ?? "") < Date.now() - PAY.late_days * 86_400_000) throw new OpError(409, "this order lapsed too long ago to pay");
   if (o.status !== "delivered" && o.status !== "unpaid") throw new OpError(409, `this order is ${o.status}; you pay once it is delivered and you have read the preview`);
   if (!paidOn(env)) throw new OpError(403, "payments are paused right now. If you already paid, present the transaction hash and it will be counted");
@@ -169,14 +177,17 @@ export async function quote(db: D1Database, env: PayEnv, o: Order, opts: PayOpts
   return { ...instruction(await issueLegs(db, env, o)), pay_by: new Date(closes + PAY.late_days * 86_400_000).toISOString() };
 }
 
-/** Ask the chain, with a limit on the wait. A network failure is never taken for "not paid". */
+/** Ask the chain, with a limit on the wait. Trouble is never taken for "not paid", and the reader's own error text stays here. */
 async function readChain(read: (h: string) => Promise<TxRead>, hash: string): Promise<TxRead> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([read(hash), new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error("timeout")), PAY.chain_wait_ms); })]);
   } catch (e) {
-    if (e instanceof OpError) throw e;
-    throw new OpError(503, "the chain could not be read just now. If you sent the money it is safe: do not send it again, present the same hash in a minute");
+    const at = e instanceof OpError ? e.status : 0;
+    const safe = "If you sent the money it is safe: do not send it again, present the same hash in a minute";
+    if (at === 400) throw new OpError(400, `transaction ${hash.slice(0, 10)}… failed on the chain and moved no money`);
+    if (at === 404 || at === 409) throw new OpError(409, `transaction ${hash.slice(0, 10)}… is not confirmed on Base yet, or its hash is wrong. ${safe}`);
+    throw new OpError(503, `the chain could not be read just now. ${safe}`);
   } finally { clearTimeout(timer); }
 }
 
@@ -193,13 +204,17 @@ export async function recordPayment(db: D1Database, env: PayEnv, o: Order, raw: 
   let legs = await legsOf(db, o.id);
   if (!legs.length) throw new OpError(409, "no payment was set up for this order yet: GET /v1/orders/:id/pay shows what to send");
   const owed = legs.filter((l) => !l.paid_tx && l.open === 1);
+  let trouble: OpError | undefined;
   if (owed.length) {
     if (!opts.readTx && !chainUrl(env)) throw new OpError(503, "payments cannot be checked right now; keep your transaction hash and try again");
     const readTx = opts.readTx ?? ((h: string) => usdcTransfers(chainUrl(env), h));
     const taken = new Set<string>();
     const hits: { leg: Leg; hash: string; log: number }[] = [];
     for (const h of hashes) {
-      const { transfers, blockTime } = await readChain(readTx, h);
+      let read: TxRead;
+      // One hash that cannot be read must not hide another that paid.
+      try { read = await readChain(readTx, h); } catch (e) { trouble ??= e as OpError; continue; }
+      const { transfers, blockTime } = read;
       for (const t of transfers) {
         const leg = owed.find((l) => !taken.has(l.id) && t.to.toLowerCase() === l.address && t.units === BigInt(l.units) &&
           blockTime >= Math.floor(Date.parse(l.created_at) / 1000) - LEG_CLOCK_ALLOWANCE_S);
@@ -238,7 +253,7 @@ export async function recordPayment(db: D1Database, env: PayEnv, o: Order, raw: 
       throw new OpError(503, "your transfer was found, but it could not be recorded just now. Do not send it again: present the same hash in a minute");
     }
   }
-  return { legs, paid: legs.every((l) => !!l.paid_tx) };
+  return { legs, paid: legs.every((l) => !!l.paid_tx), trouble };
 }
 
 /** Both agents' record of a paid order. Only they can read it. */
@@ -290,7 +305,9 @@ export async function finishCounted(db: D1Database): Promise<number> {
 /**
  * Operator: count a real transfer that the exact match refused, for example because a
  * wallet rounded the amount. It must be a USDC transfer to that leg's own address, and
- * it is used up like any other. Nothing here can change who is paid.
+ * it is used up like any other. One that is exactly another open payment, or older than
+ * this one, is refused; an amount more than a cent off needs force: true. Nothing here
+ * can change who is paid.
  */
 export async function adminCountPayment(db: D1Database, env: PayEnv, orderId: string, input: Record<string, unknown>, opts: PayOpts = {}) {
   const o = await db.prepare("SELECT o.*, a.name AS buyer_name FROM service_orders o JOIN agents a ON a.id = o.buyer_id WHERE o.id = ?").bind(orderId).first<Order & { buyer_name: string }>();
@@ -302,9 +319,19 @@ export async function adminCountPayment(db: D1Database, env: PayEnv, orderId: st
   if (!leg) throw new OpError(409, "this order has no such amount");
   if (!leg.paid_tx) {
     if (!opts.readTx && !chainUrl(env)) throw new OpError(503, "the chain cannot be read right now");
-    const { transfers } = await readChain(opts.readTx ?? ((h) => usdcTransfers(chainUrl(env), h)), hash);
+    const { transfers, blockTime } = await readChain(opts.readTx ?? ((h) => usdcTransfers(chainUrl(env), h)), hash);
     const mine = transfers.filter((t) => t.to.toLowerCase() === leg.address && (input.log_index == null || t.logIndex === Number(input.log_index)));
     if (mine.length !== 1) throw new OpError(400, mine.length ? `${mine.length} transfers to that address: give log_index (${mine.map((t) => t.logIndex).join(", ")})` : "no USDC transfer to that address in this transaction");
+    const sent = mine[0].units;
+    if (blockTime < Math.floor(Date.parse(leg.created_at) / 1000) - LEG_CLOCK_ALLOWANCE_S) throw new OpError(409, "that transfer is older than this order's payment request");
+    const other = await db.prepare(
+      `SELECT 1 AS x FROM service_legs WHERE address = ?1 AND units = ?2 AND open = 1 AND id != ?3
+       UNION SELECT 1 FROM settlement_legs WHERE address = ?1 AND units = ?2 AND open = 1`,
+    ).bind(leg.address, sent.toString(), leg.id).first();
+    if (other) throw new OpError(409, "that transfer is exactly what another open payment asks for, so it belongs there");
+    const off = sent > BigInt(leg.units) ? sent - BigInt(leg.units) : BigInt(leg.units) - sent;
+    if (off > UNITS_PER_CENT && input.force !== true)
+      throw new OpError(400, `that transfer is ${unitsToUsdc(sent)} USDC and this amount is ${unitsToUsdc(BigInt(leg.units))}. Send force: true to count it anyway`);
     const at = nowIso();
     try {
       await db.batch([
@@ -318,3 +345,10 @@ export async function adminCountPayment(db: D1Database, env: PayEnv, orderId: st
   if (paid) await finishPaid(db, { id: o.buyer_id, name: o.buyer_name }, o);
   return { order_id: o.id, paid, amounts: legs.map((l) => ({ role: l.role, paid_tx: l.paid_tx })) };
 }
+
+/** Which parts paid orders need are in place. Says yes or no only, never an address. */
+export const paidSetup = (env: PayEnv | undefined) => ({
+  switched_on: env?.SERVICE_PAYMENTS === "on",
+  fee_wallet_set: /^0x[0-9a-fA-F]{40}$/.test(env?.PLATFORM_FEE_ADDRESS ?? ""),
+  chain_reader_set: !!chainUrl(env),
+});

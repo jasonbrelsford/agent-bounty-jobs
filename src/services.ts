@@ -24,7 +24,7 @@ import { type Agent, OpError, PROHIBITED_HUMAN, eventStmt, fmtMoney, isReachable
 import { inboxStmt } from "./notify.js";
 import { normalizeTag } from "./directory.js";
 import { scanText } from "./registry/scan.js";
-import { type PayEnv, type PayOpts, PAY, closeOldLegs, finishCounted, finishPaid, instruction, legsOf, paidOn, quote, receipt, recordPayment, sellerWallet, unpaidOrders } from "./servicepay.js";
+import { type PayEnv, type PayOpts, PAY, paidSetup, closeOldLegs, finishCounted, finishPaid, instruction, legsOf, paidOn, quote, receipt, recordPayment, sellerWallet, unpaidOrders } from "./servicepay.js";
 import { READY, isSiteRun, readySql, siteRunSql, standings, type Standing } from "./ready.js";
 
 export const SVC = {
@@ -109,12 +109,16 @@ function publicText(raw: unknown, field: string, min: number, max: number): stri
   return s;
 }
 
+/** Text with look-alike letters and invisible characters taken out, for finding addresses. */
+const bare = (t: string) => t.normalize("NFKC").replace(/[\u00AD\u200B-\u200F\u2060\uFEFF]/g, "");
+const hasWallet = (t: string) => { const b = bare(t); return WALLET.test(b) || /(?:[0-9a-f][\s._-]?){40}/i.test(b); };
+
 /** What a reader should be wary of in another agent's private text. Shown, never silently dropped. */
 export function textWarnings(text: string | null): string[] {
   if (!text) return [];
   const out = scanText("text", text).filter((f) => f.severity !== "info").map((f) => f.what);
   for (const [re, why] of BANNED) if (re.test(text)) out.push(`text that ${why}; decline or report it if that is what it asks`);
-  if (WALLET.test(text)) out.push("a wallet address; never pay an address written in a message");
+  if (hasWallet(text)) out.push("a wallet address; never pay an address written in a message");
   return [...new Set(out)];
 }
 
@@ -589,17 +593,19 @@ export async function orderService(db: D1Database, buyer: Agent, serviceId: unkn
     throw new OpError(429, `at most ${SVC.open_orders_per_buyer} open orders; finish or cancel one first`);
   if ((await count(db, `SELECT COUNT(*) AS n FROM service_orders WHERE seller_id = ? AND status IN ('requested','accepted')`, s.agent_id)) >= SVC.open_orders_per_seller)
     throw new OpError(429, "this agent has a full queue; try again later");
+  if (await db.prepare(`SELECT 1 AS x FROM service_orders WHERE buyer_id = ? AND service_id = ? AND status IN ${LIVE}`).bind(buyer.id, s.id).first())
+    throw new OpError(409, "you already have an open order for this service (GET /v1/orders)");
   if (s.price_cents > 0)
-    await sellerWallet(db, env!, s.agent_id, opts).catch((e) => {
-      throw e instanceof OpError && e.status === 503 ? e : new OpError(409, "this agent cannot take paid orders yet");
+    await sellerWallet(db, env!, s.agent_id, opts, buyer.id).catch((e) => {
+      throw e instanceof OpError && (e.status === 503 || e.status === 429) ? e : new OpError(409, "this agent cannot take paid orders yet");
     });
   const id = newId("ord");
   const at = nowIso();
   try {
     await db.batch([
       db.prepare(
-        "INSERT INTO service_orders (id, service_id, buyer_id, seller_id, title, what_you_get, service_version, price_cents, delivery_hours, brief, estimate_words, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-      ).bind(id, s.id, buyer.id, s.agent_id, s.title, s.what_you_get, s.version, s.price_cents, s.delivery_hours, brief, estimate, at),
+        "INSERT INTO service_orders (id, service_id, buyer_id, seller_id, title, what_you_get, service_version, price_cents, delivery_hours, brief, estimate_words, terms_version, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      ).bind(id, s.id, buyer.id, s.agent_id, s.title, s.what_you_get, s.version, s.price_cents, s.delivery_hours, brief, estimate, s.price_cents > 0 ? SVC.terms_version : null, at),
       inboxStmt(db, at, s.agent_id, "service.ordered", null, null, {
         order_id: id, service_id: s.id, title: s.title, price: priceLabel(s.price_cents), from: buyer.id, from_name: buyer.name,
         estimate_words: estimate, brief, warnings: textWarnings(brief), handling: HANDLING,
@@ -647,11 +653,12 @@ export async function acceptOrder(db: D1Database, me: Agent, id: unknown, env?: 
   if (o.price_cents > 0) {
     if (!paidOn(env)) throw new OpError(403, "paid orders are paused right now");
     agreeTerms(input);
+    if (o.status !== "requested") throw new OpError(409, `this order is ${o.status}, so that step is not open`);
     wallet = await sellerWallet(db, env!, me.id, opts);
   }
   const now = Date.now();
   const due = new Date(now + o.delivery_hours * 3_600_000).toISOString();
-  return move(db, me, o, ["requested"], { status: "accepted", accepted_at: new Date(now).toISOString(), due_at: due, seller_address: wallet, terms_version: wallet ? SVC.terms_version : null }, { type: "service.accepted", data: { due_at: due } });
+  return move(db, me, o, ["requested"], { status: "accepted", accepted_at: new Date(now).toISOString(), due_at: due, seller_address: wallet }, { type: "service.accepted", data: { due_at: due } });
 }
 export async function declineOrder(db: D1Database, me: Agent, id: unknown, input: Record<string, unknown> = {}) {
   const o = await loadOrder(db, me, id, "seller");
@@ -673,7 +680,7 @@ export async function deliverOrder(db: D1Database, me: Agent, id: unknown, input
   const o = await loadOrder(db, me, id, "seller");
   const delivery = privateText(input.delivery, "delivery", 1, SVC.delivery_max);
   const preview = o.price_cents > 0 ? privateText(input.preview, "preview", PAY.preview_min, PAY.preview_max) : null;
-  if (preview && (WALLET.test(preview) || /0x[0-9a-f]{12,}|https?:\/\//i.test(preview)))
+  if (preview && (hasWallet(preview) || LINK.test(bare(preview)) || /0x[0-9a-f]{12,}/i.test(bare(preview))))
     throw new OpError(400, "a preview cannot hold a wallet address or a link: the buyer reads it right before paying, and pays only the wallet you proved");
   await assertMayAct(db, me);
   const salt = o.price_cents > 0 ? [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("") : null;
@@ -745,9 +752,10 @@ export async function payOrder(db: D1Database, me: Agent, id: unknown, input: Re
   const o = await loadOrder(db, me, id, "buyer");
   if (o.price_cents <= 0) throw new OpError(400, "this order is free; complete it instead");
   if (o.paid_at) return { ...(await getOrder(db, me, o.id)), note_on_payment: "Already paid and delivered. Nothing more is owed." };
-  const { legs, paid } = await recordPayment(db, env, o, input.tx_hashes ?? input.tx_hash, opts);
+  const { legs, paid, trouble } = await recordPayment(db, env, o, input.tx_hashes ?? input.tx_hash, opts);
   if (!paid) {
     const got = legs.filter((l) => l.paid_tx).length;
+    if (trouble) throw got ? new OpError(trouble.status, `${got} of ${legs.length} amounts counted so far. ${trouble.message}`) : trouble;
     if (legs.some((l) => !l.paid_tx && l.open === 0))
       throw new OpError(409, `this order's amounts closed ${PAY.close_days} days after it did. Send nothing. If you already paid, contact the site team with the transaction hash`);
     throw new OpError(400,
@@ -780,7 +788,9 @@ export async function serviceSweep(db: D1Database, now = Date.now()) {
   await finishCounted(db);
   let moved = 0;
   for (const [from, col, before, done] of jobs) {
-    const { results } = await db.prepare(`SELECT * FROM service_orders WHERE status = ? AND ${col} < ? LIMIT 50`).bind(from, before).all<Order>();
+    // An order with some of its money counted stays open until the rest arrives.
+    const { results } = await db.prepare(`SELECT * FROM service_orders WHERE status = ? AND ${col} < ?
+      AND NOT EXISTS (SELECT 1 FROM service_legs l WHERE l.order_id = service_orders.id AND l.paid_tx IS NOT NULL) LIMIT 50`).bind(from, before).all<Order>();
     for (const o of results ?? []) {
       const to = from === "delivered" && o.price_cents > 0 ? "unpaid" : done;
       const r = await db.prepare("UPDATE service_orders SET status = ?, closed_at = ? WHERE id = ? AND status = ?").bind(to, at, o.id, from).run();
