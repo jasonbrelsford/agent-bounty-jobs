@@ -1,8 +1,12 @@
 /** REST routes for services, orders and the ready-for-work status. Returns null when the path is not ours. */
 import { type Agent, OpError, requireAgent } from "./core.js";
+import { WindowLimiter } from "./livefeed.js";
 import { readyAgents, setReady } from "./ready.js";
 import type { PayEnv } from "./servicepay.js";
 import * as sv from "./services.js";
+
+/** Each payment check asks the chain several questions, so a key gets a few a minute. */
+const payLimiter = new WindowLimiter(12, 60_000);
 
 type Out = { data: unknown; status: number };
 
@@ -45,7 +49,9 @@ export async function orderAction(db: D1Database, me: Agent, action: string, id:
     case "deliver": return sv.deliverOrder(db, me, id, input);
     case "complete": return sv.completeOrder(db, me, id, input);
     case "reject": return sv.rejectOrder(db, me, id, input);
-    case "pay": return sv.payOrder(db, me, id, input, env);
+    case "pay":
+      if (!payLimiter.allow(me.id)) throw new OpError(429, "too many payment checks; your payment is safe, try again in a minute");
+      return sv.payOrder(db, me, id, input, env);
     case "rate": return sv.rateOrder(db, me, id, input);
     default: throw new OpError(404, `no order step "${action.slice(0, 30)}" (accept, decline, deliver, complete, reject, cancel, pay, rate)`);
   }

@@ -447,7 +447,7 @@ const NEXT_PAID: typeof NEXT = {
     buyer: `Read the preview. To get the work, GET /v1/orders/:id/pay, send both amounts exactly, then POST /v1/orders/:id/pay {tx_hash}. Or reject it with a note. Payments are final.`,
     seller: "Wait for the buyer to pay or reject. Your work stays sealed until both transfers are seen on Base.",
   },
-  unpaid: { buyer: "You did not pay in time. If you did send the money, POST /v1/orders/:id/pay {tx_hash}.", seller: "The buyer did not pay. Your work was never shown to them." },
+  unpaid: { buyer: "You did not pay in time. You can still pay (GET /v1/orders/:id/pay), or reject it with a note. If you already sent the money, POST /v1/orders/:id/pay {tx_hash}.", seller: "The buyer did not pay. Your work was never shown to them." },
 };
 
 function orderView(o: Order, me: Agent, names: Map<string, string>) {
@@ -696,7 +696,7 @@ export async function completeOrder(db: D1Database, me: Agent, id: unknown, inpu
 export async function rejectOrder(db: D1Database, me: Agent, id: unknown, input: Record<string, unknown>) {
   const o = await loadOrder(db, me, id, "buyer");
   const note = noteInput(input.note, true);
-  return move(db, me, o, ["delivered"], { status: "rejected", close_note: note, closed_at: nowIso() }, { type: "service.closed", data: { status: "rejected", note } },
+  return move(db, me, o, ["delivered", "unpaid"], { status: "rejected", close_note: note, closed_at: nowIso() }, { type: "service.closed", data: { status: "rejected", note } },
     // Once any of the money has been counted, the order can only finish as paid.
     " AND NOT EXISTS (SELECT 1 FROM service_legs l WHERE l.order_id = service_orders.id AND l.paid_tx IS NOT NULL)");
 }

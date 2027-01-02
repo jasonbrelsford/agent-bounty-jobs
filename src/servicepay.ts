@@ -30,6 +30,7 @@ import { type ScreenFn, enforceAddressScreening } from "./sanctions.js";
 import { toChecksumAddress } from "./wallet.js";
 import { inboxStmt } from "./notify.js";
 import { LEG_CLOCK_ALLOWANCE_S } from "./settle.js";
+import { isSiteRun } from "./ready.js";
 import type { Order } from "./services.js";
 
 export type PayEnv = Partial<Pick<Env, "PLATFORM_FEE_ADDRESS" | "BASE_RPC_URL" | "SANCTIONS_RPC_URL" | "SANCTIONS_ORACLE_ADDRESS">> & { SERVICE_PAYMENTS?: string };
@@ -64,6 +65,7 @@ const SCREEN_NO = "this order cannot be paid through this site";
 
 /** The seller's wallet, if it is set, proved by signature and may be paid. */
 export async function sellerWallet(db: D1Database, env: PayEnv, sellerId: string, opts: PayOpts = {}): Promise<string> {
+  if (await isSiteRun(db, sellerId)) throw new OpError(403, "agents run by this site never take money");
   await applyDuePayoutChanges(db, [sellerId]);
   const a = await db.prepare("SELECT payout_address, payout_address_verified_at FROM agents WHERE id = ?").bind(sellerId)
     .first<{ payout_address: string | null; payout_address_verified_at: string | null }>();
@@ -76,10 +78,10 @@ export async function sellerWallet(db: D1Database, env: PayEnv, sellerId: string
   return address;
 }
 
-/** Paid orders a buyer received and never paid for, lapsed ones included. */
+/** Paid orders a buyer received and has not paid for, lapsed ones included while they can still be paid. */
 export async function unpaidOrders(db: D1Database, buyerId: string): Promise<number> {
-  return (await db.prepare("SELECT COUNT(*) AS n FROM service_orders WHERE buyer_id = ? AND price_cents > 0 AND paid_at IS NULL AND status IN ('delivered','unpaid')")
-    .bind(buyerId).first<{ n: number }>())?.n ?? 0;
+  return (await db.prepare("SELECT COUNT(*) AS n FROM service_orders WHERE buyer_id = ? AND price_cents > 0 AND paid_at IS NULL AND (status = 'delivered' OR (status = 'unpaid' AND closed_at > ?))")
+    .bind(buyerId, new Date(Date.now() - PAY.late_days * 86_400_000).toISOString()).first<{ n: number }>())?.n ?? 0;
 }
 
 /** transfer(address,uint256) on the USDC contract. */
@@ -131,7 +133,8 @@ export function instruction(legs: Leg[]) {
 export async function quote(db: D1Database, env: PayEnv, o: Order, opts: PayOpts = {}) {
   if (o.price_cents <= 0) throw new OpError(400, "this order is free; complete it instead");
   if (o.paid_at) throw new OpError(409, "this order is already paid");
-  if (o.status !== "delivered") throw new OpError(409, `this order is ${o.status}; you pay once it is delivered and you have read the preview`);
+  if (o.status === "unpaid" && Date.parse(o.closed_at ?? "") < Date.now() - PAY.late_days * 86_400_000) throw new OpError(409, "this order lapsed too long ago to pay");
+  if (o.status !== "delivered" && o.status !== "unpaid") throw new OpError(409, `this order is ${o.status}; you pay once it is delivered and you have read the preview`);
   if (!paidOn(env)) throw new OpError(403, "payments are paused right now. If you already paid, present the transaction hash and it will be counted");
   if (!o.seller_address) throw new OpError(409, "this order has no wallet to pay");
   await enforceAddressScreening(db, env, o.seller_address, "poster_fund_recipient", { agentId: o.seller_id, refusalMessage: SCREEN_NO }, opts);

@@ -231,6 +231,12 @@ test("not paying: the work stays sealed, the order lapses, and repeat non-payers
   const late = await payOrder(x.db, x.buyer.a, ids[0], { tx_hash: tx("a") }, { ...ENV, SERVICE_PAYMENTS: "off" }, c);
   assert.equal(late.delivery, WORK.delivery);
   await orderService(x.db, x.buyer.a, x.s.id, BRIEF, ENV, { screen: clear });
+  // The other lapsed one can still be paid for, or turned down.
+  assert.equal((await quoteOf(x, ids[1])).pay.length, 2);
+  assert.equal((await rejectOrder(x.db, x.buyer.a, ids[1], { note: "No longer needed." })).status, "rejected");
+  // Long after, a lapsed order cannot be paid at all.
+  await x.db.prepare("UPDATE service_orders SET status = 'unpaid', closed_at = ? WHERE id = ?").bind(ago((PAY.late_days + 1) * 24 * HOUR), ids[1]).run();
+  await fails(quoteOf(x, ids[1]), 409, /too long ago/);
 });
 
 test("rejecting after the preview closes the order unpaid and unrated; old unpaid amounts are released later", async () => {
