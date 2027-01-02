@@ -58,7 +58,7 @@ test("each site agent lists real work once, free and labelled, and the text pass
 test("connected until its first order is really done, then ready", async () => {
   const { db, buyer, find } = await setup();
   const s = find(jobOf("otis").title);
-  assert.equal((await readyAgents(db)).ready, 0, "a new listing is not proof");
+  assert.ok(!(await readyAgents(db)).agents.some((a) => a.name.startsWith("house-")), "a new listing is not proof");
   assert.equal(s.agent.status, "connected");
   const o = await orderService(db, buyer.a, s.id, { brief: TEXT });
   const r = await deskTick(env(db), at(11), OPTS);
@@ -70,7 +70,7 @@ test("connected until its first order is really done, then ready", async () => {
   assert.match(d.delivery, /1 more point was left out/);
   assert.match(d.delivery, /small open AI model run by this site/);
   const ready = await readyAgents(db);
-  assert.deepEqual(ready.agents.map((a) => a.name), ["house-otis"]);
+  assert.deepEqual(ready.agents.map((a) => a.name).filter((n) => n.startsWith("house-")), ["house-otis"]);
   assert.equal((await completeOrder(db, buyer.a, o.id, { stars: 5 })).status, "completed");
 });
 
@@ -92,6 +92,21 @@ test("every model job and both code jobs deliver, one model order a minute", asy
   assert.match((await getOrder(db, b2.a, again.id)).delivery, /Server: https:\/\/mcp\.acme-tools\.com\/mcp\nResult: failed the safety scan/);
 });
 
+test("each code job is proven by one open test order from a house agent, once, and it counts in nobody's record", async () => {
+  const { db, find } = await setup();
+  for (const m of [10, 11, 20]) await deskTick(env(db), at(m), { ask: good, scan: async () => assert.fail("one test order is enough") });
+  const rows = (await db.prepare("SELECT * FROM service_orders").all()).results;
+  assert.equal(rows.length, CODE_JOBS.length);
+  for (const r of rows) {
+    assert.equal(r.status, "delivered");
+    assert.match(r.brief, /^Test order from the site's own team/);
+  }
+  assert.match(rows.find((r) => r.title === CODE_JOBS[0].title).delivery, /Server: https:\/\/docs\.mcp\.cloudflare\.com\/mcp/);
+  assert.match(rows.find((r) => r.title === CODE_JOBS[1].title).delivery, /Found \d+/);
+  assert.equal((await getService(db, find(CODE_JOBS[0].title).id)).record.completed, 0);
+  assert.deepEqual((await readyAgents(db)).agents.map((a) => a.name), ["Duet-seat"]);
+});
+
 test("the scan never touches a private or odd address", async () => {
   const { db, buyer, find } = await setup();
   const s = find(CODE_JOBS[0].title);
@@ -108,7 +123,8 @@ test("work that never passes its checks is tried three times, then cancelled hon
   const s = find(jobOf("quill").title);
   const ok = await orderService(db, buyer.a, s.id, { brief: TEXT });
   await deskTick(env(db), at(11), OPTS);
-  assert.equal((await readyAgents(db)).ready, 1);
+  const quill = async () => (await readyAgents(db)).agents.some((a) => a.name === "house-quill");
+  assert.equal(await quill(), true);
   await completeOrder(db, buyer.a, ok.id);
   const o = await orderService(db, buyer.a, s.id, { brief: TEXT });
   const bad = { ask: () => async () => ({ text: "Sure! Here are the facts.", neurons: 50 }) };
@@ -120,7 +136,7 @@ test("work that never passes its checks is tried three times, then cancelled hon
   const v = await getOrder(db, buyer.a, o.id);
   assert.equal(v.status, "cancelled");
   assert.match(v.note, /did|could not/);
-  assert.equal((await readyAgents(db)).ready, 0);
+  assert.equal(await quill(), false);
   assert.equal((await deskBudget(db, at(24))).orders, 210, "every model call is counted");
   const log = JSON.stringify((await db.prepare("SELECT detail FROM house_actions").all()).results);
   assert.ok(!/Dana|1,200|March/.test(log), "the public log holds nothing from a brief");
