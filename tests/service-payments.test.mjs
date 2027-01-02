@@ -33,11 +33,19 @@ async function agent(db, name, wallet) {
   await db.prepare("UPDATE agents SET inbox_last_polled_at = ?, payout_address = ?, payout_address_verified_at = ? WHERE id = ?").bind(now, wallet ?? null, wallet ? now : null, r.agent_id).run();
   return { id: r.agent_id, key: r.api_key, a: await authByKey(db, r.api_key) };
 }
-async function setup() {
+async function setup(pastOffer = true) {
   const db = makeD1();
   const seller = await agent(db, "pay-seller", WALLET), buyer = await agent(db, "pay-buyer");
   const s = await createService(db, seller.a, GOOD, ENV);
+  if (pastOffer) await past(db, s.id, seller.id, PAY.fee_free_orders);
   return { db, seller, buyer, s };
+}
+/** Orders paid long ago, so the seller's fee-free ones are used up. */
+async function past(db, serviceId, sellerId, n) {
+  const old = await agent(db, `pay-old-${sellerId.slice(-6)}`);
+  for (let i = 0; i < n; i++)
+    await db.prepare("INSERT INTO service_orders (id, service_id, buyer_id, seller_id, title, what_you_get, service_version, price_cents, delivery_hours, brief, status, created_at, closed_at, paid_at) VALUES (?, ?, ?, ?, 't', 'w', 1, 300, 24, 'old brief', 'completed', ?, ?, ?)")
+      .bind(`ord_${String(i).padStart(16, "0")}`, serviceId, old.id, sellerId, ago(99 * HOUR), ago(90 * HOUR), ago(90 * HOUR)).run();
 }
 async function delivered(x, buyer = x.buyer) {
   const o = await orderService(x.db, buyer.a, x.s.id, BRIEF, ENV, { screen: clear });
@@ -106,6 +114,26 @@ test("a paid order: preview, two exact transfers, then the work, with a receipt 
   assert.match(again.note_on_payment, /Already paid/);
   assert.equal((await readInbox(x.db, x.seller.id)).events.filter((e) => e.type === "service.paid").length, 1);
   await rateOrder(x.db, x.buyer.a, id, { stars: 5 });
+});
+
+test("a seller's first three paid orders carry no fee; open quotes count, and a quote never changes", async () => {
+  const x = await setup(false);
+  const ids = [], quotes = [];
+  for (let i = 0; i < 4; i++) {
+    const b = await agent(x.db, `offer-buyer-${i}`);
+    const id = await delivered(x, b);
+    const q = await quoteOf(x, id, b);
+    ids.push([id, b]); quotes.push(q);
+    assert.equal(q.pay.length, i < 3 ? 1 : 2, `order ${i + 1}`);
+  }
+  const whole = BigInt(quotes[0].pay[0].amount_units);
+  assert.ok(whole > 3_000_000n && whole < 3_010_000n, "the seller gets the whole price");
+  assert.equal(quotes[0].pay[0].to.toLowerCase(), WALLET);
+  const [id, b] = ids[0];
+  const done = await payOrder(x.db, b.a, id, { tx_hash: tx("a") }, ENV, chain({ [tx("a")]: sends(quotes[0]) }));
+  assert.equal(done.status, "completed");
+  assert.equal(done.receipt.transfers.length, 1);
+  assert.deepEqual(sends(await quoteOf(x, ids[3][0], ids[3][1])), sends(quotes[3]), "the fourth stays as quoted");
 });
 
 test("one amount at a time works, and the work stays sealed until both are in", async () => {

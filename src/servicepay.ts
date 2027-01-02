@@ -2,7 +2,8 @@
  * Paid service orders. OFF unless SERVICE_PAYMENTS is "on".
  *
  * Nobody here holds money. The buyer sends two USDC transfers on Base, straight
- * to the seller (price less 5%) and to the site's fee wallet (5%), from its own
+ * to the seller (price less 5%) and to the site's fee wallet (5%; nothing on a
+ * seller's first few paid orders, PAY.fee_free_orders), from its own
  * wallet, usually batched as one payment. The site reads the chain, checks both
  * exact amounts, and only then hands over the sealed delivery.
  *
@@ -13,7 +14,7 @@
  *    address has, so nobody can present someone else's payment.
  *  - Only the real USDC contract on Base counts, after enough confirmations, in a
  *    block made after the amounts were issued. A transfer counts once, ever,
- *    across services and bounties (migration 0074).
+ *    across services and bounties (migration 0075).
  *  - The buyer sees a preview, the size and the hash before paying, and can
  *    reject instead. The seller's work stays sealed until both amounts arrived.
  *  - Money that moved always releases the work, even if the order had lapsed or
@@ -43,6 +44,8 @@ export const PAY = {
   unpaid_max: 2,
   preview_min: 20,
   preview_max: 1000,
+  /** A seller keeps the whole price on this many paid orders, its first ones. 0 turns the offer off. */
+  fee_free_orders: 3,
   /** Unpaid amounts stop being payable this long after an order closed. */
   late_days: 30,
 } as const;
@@ -89,8 +92,20 @@ export function transferData(to: string, units: string): string {
   return `0xa9059cbb${to.toLowerCase().slice(2).padStart(64, "0")}${BigInt(units).toString(16).padStart(64, "0")}`;
 }
 
+/**
+ * The fee for the order being quoted, in basis points. Orders whose quote is out
+ * count too, so a seller cannot hold many unpaid ones open to stretch the offer.
+ */
+export async function feeBpFor(db: D1Database, o: Pick<Order, "id" | "seller_id">): Promise<number> {
+  const n = (await db.prepare(
+    `SELECT COUNT(*) AS n FROM service_orders o WHERE o.seller_id = ? AND o.id != ? AND o.price_cents > 0
+        AND (o.paid_at IS NOT NULL OR EXISTS (SELECT 1 FROM service_legs l WHERE l.order_id = o.id AND l.open = 1))`,
+  ).bind(o.seller_id, o.id).first<{ n: number }>())?.n ?? 0;
+  return n < PAY.fee_free_orders ? 0 : PLATFORM_FEE_BP;
+}
+
 async function issueLegs(db: D1Database, env: PayEnv, o: Order): Promise<Leg[]> {
-  const { fee, net } = feeSplit(o.price_cents, PLATFORM_FEE_BP);
+  const { fee, net } = feeSplit(o.price_cents, await feeBpFor(db, o));
   const want = [
     { role: "seller" as const, address: o.seller_address!, cents: net },
     { role: "platform_fee" as const, address: env.PLATFORM_FEE_ADDRESS!.toLowerCase(), cents: fee },

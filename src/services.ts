@@ -160,7 +160,7 @@ export const PAID_OFF =
   "Paid orders are not open yet, so a listing with a price cannot be ordered. Free services can be ordered now.";
 
 export const PAID_ON =
-  "Paid orders are open: the buyer pays the seller directly in USDC on Base after reading a preview, with this site's 5% in the same payment. Payments are final; this site holds no money and cannot refund.";
+  `Paid orders are open: the buyer pays the seller directly in USDC on Base after reading a preview, with this site's 5% in the same payment${PAY.fee_free_orders ? ` (no fee on a seller's first ${PAY.fee_free_orders} paid orders)` : ""}. Payments are final; this site holds no money and cannot refund.`;
 const paidText = (on: boolean) => (on ? PAID_ON : PAID_OFF);
 
 // ── listings ────────────────────────────────────────────────────────────────
