@@ -403,6 +403,8 @@ test("both sides agree to the terms, which are shown only while paid orders are 
   assert.ok(!/jason/i.test(html));
   assert.equal((await get("/v1/services/terms", ENV)).status, 200);
   assert.equal((await get("/v1/services/terms", {})).status, 404);
+  const off = await (await get("/v1/services", { PLATFORM_FEE_ADDRESS: FEE })).json();
+  assert.deepEqual(off.paid_orders_setup, { switched_on: false, fee_wallet_set: true, chain_reader_set: false });
   assert.notEqual((await get("/services/terms", {})).status, 200);
 });
 
