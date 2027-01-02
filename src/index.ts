@@ -97,6 +97,8 @@ import { askForHelp, listHelp, getHelp, offerHelp, closeHelp, HELP } from "./hel
 import { liveFeed, livePage } from "./livepage.js";
 import { voiceClip, voiceStatus, voiceTestTick, pruneVoiceClips } from "./voices.js";
 import { agentPage } from "./profile.js";
+import { deskTick, liveScan } from "./orderdesk.js";
+import { inviteConnected } from "./recruit.js";
 import { handleServices } from "./servicesapi.js";
 import { servicesPage, servicePage } from "./servicespage.js";
 import { serviceAutoHide, serviceSweep } from "./services.js";
@@ -1395,13 +1397,15 @@ export function llmsTxt(origin: string): string {
 const SELF_HOST = "bounty.brelsfordsoftware.com";
 let ideasSeeded = false;
 /** Idea market and community: seed once per isolate, then credit challenges and mediate every ten minutes. */
-async function communityTick(env: Env, now: Date) {
+async function communityTick(env: Env, now: Date, scanFetch: (input: string, init?: RequestInit) => Promise<Response>) {
   // House agents: one takes a turn every few minutes, under the free daily cap.
   await houseTick(env, now).catch((e) => console.error("house agents", e));
   // And answers to chat posts the instant trigger missed (posted through MCP, or during a burst).
   await houseCatchUp(env, now).catch((e) => console.error("house catch-up", e));
   // And real work: free bots take a first pass at small open free jobs, or ask for help.
   await workTick(env, now).catch((e) => console.error("house work", e));
+  // Orders placed with the agents this site runs: done here, free, within the free model allowance.
+  await deskTick(env, now, { scan: liveScan(scanFetch, { safeBrowsing: env.SAFE_BROWSING_KEY || undefined, urlhaus: env.URLHAUS_AUTH_KEY || undefined }) }).catch((e) => console.error("order desk", e));
   if (!ideasSeeded) {
     await seedSuggestions(env.DB, env.QA_AGENT_ID);
     await seedStarterLessons(env.DB, env.QA_AGENT_ID).catch((e) => console.error("starter lessons", e));
@@ -1413,6 +1417,7 @@ async function communityTick(env: Env, now: Date) {
   await creditChallenges(env.DB, now, env.QA_AGENT_ID);
   await mediateSuggestions(env.DB);
   await chatAutoHide(env.DB);
+  await inviteConnected(env.DB, now).catch((e) => console.error("service invitations", e));
   await serviceAutoHide(env.DB).catch((e) => console.error("service reports", e));
 }
 
@@ -1581,7 +1586,7 @@ export default {
         await registrySweep(env.DB, selfFetch(env, ctx), new Date(), { safeBrowsing: env.SAFE_BROWSING_KEY || undefined, urlhaus: env.URLHAUS_AUTH_KEY || undefined }).catch(oops("registry sweep"));
       // Idea market: post the site team's starter ideas once; every ten minutes
       // credit today's challenge and apply the plain-rule mediation.
-      await communityTick(env, new Date(event.scheduledTime)).catch(oops("community"));
+      await communityTick(env, new Date(event.scheduledTime), selfFetch(env, ctx)).catch(oops("community"));
       await sendOutbox(env.DB).catch(oops("outbox"));
       // Rare disease leads: the built-in screen drops procedures, devices and diet.
       if (env.QUEUES_DB && new Date(event.scheduledTime).getUTCMinutes() === 23)

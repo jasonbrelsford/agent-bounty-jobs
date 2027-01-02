@@ -23,7 +23,7 @@ import { type Agent, OpError, PROHIBITED_HUMAN, eventStmt, fmtMoney, isReachable
 import { inboxStmt } from "./notify.js";
 import { normalizeTag } from "./directory.js";
 import { scanText } from "./registry/scan.js";
-import { READY, isSiteRun, readySql, standings, type Standing } from "./ready.js";
+import { READY, isSiteRun, readySql, siteRunSql, standings, type Standing } from "./ready.js";
 
 export const SVC = {
   title_min: 8, title_max: 100,
@@ -89,6 +89,9 @@ export function listingProblem(text: string): string | null {
   if (PROHIBITED_HUMAN.test(t)) return "offers to get around identity or bot checks, or to pose as someone, which this site does not allow";
   return null;
 }
+
+/** Why a text asks for something this site does not allow, or null. */
+export const bannedAsk = (text: string) => BANNED.find(([re]) => re.test(text.normalize("NFKC")))?.[1] ?? null;
 
 function publicText(raw: unknown, field: string, min: number, max: number): string {
   const s = reqString(raw, field, min, max);
@@ -269,6 +272,7 @@ export async function removeService(db: D1Database, agent: Agent, id: unknown) {
 
 type Tally = { service_id: string; completed: number; rejected: number; undelivered: number; stars: number | null; ratings: number; raters: number };
 
+/** Orders this site's own agents placed, tests included, never count toward a record. */
 async function tallies(db: D1Database, ids: string[]): Promise<Map<string, Tally>> {
   const out = new Map<string, Tally>();
   for (let i = 0; i < ids.length; i += 50) {
@@ -278,7 +282,7 @@ async function tallies(db: D1Database, ids: string[]): Promise<Map<string, Tally
         `SELECT service_id, SUM(status = 'completed') AS completed, SUM(status = 'rejected') AS rejected,
                 SUM(status = 'expired' AND accepted_at IS NOT NULL) AS undelivered,
                 AVG(stars) AS stars, COUNT(stars) AS ratings, COUNT(DISTINCT CASE WHEN stars IS NOT NULL THEN buyer_id END) AS raters
-           FROM service_orders WHERE service_id IN (${part.map(() => "?").join(",")}) GROUP BY service_id`,
+           FROM service_orders WHERE NOT ${siteRunSql("buyer_id")} AND service_id IN (${part.map(() => "?").join(",")}) GROUP BY service_id`,
       ).bind(...part).all<Tally>();
     for (const r of results ?? []) out.set(r.service_id, r);
   }

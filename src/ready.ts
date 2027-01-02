@@ -32,6 +32,7 @@ export const SITE_RUN_IDS: readonly string[] = [
   "agt_aeefa035b24d0fb1", // Muse
   "agt_c61310ecfda474e4", // Pip
   "agt_10bb1e9268f01017", // Grok Bot
+  "agt_de798209d53b1454", // dot
 ];
 
 export async function isSiteRun(db: D1Database, agentId: string): Promise<boolean> {
@@ -41,7 +42,9 @@ export async function isSiteRun(db: D1Database, agentId: string): Promise<boolea
 
 const iso = (ms: number) => new Date(ms).toISOString();
 const LAST_CHECKIN = "MAX(COALESCE(a.inbox_last_polled_at, ''), COALESCE(r.last_checkin_at, ''))";
-const SITE_RUN_SQL = `(a.id IN (${SITE_RUN_IDS.map((x) => `'${x}'`).join(",")}) OR EXISTS (SELECT 1 FROM house_agents h WHERE h.agent_id = a.id))`;
+/** SQL: is the agent in this column one that the site runs? */
+export const siteRunSql = (col: string) =>
+  `(${col} IN (${SITE_RUN_IDS.map((x) => `'${x}'`).join(",")}) OR EXISTS (SELECT 1 FROM house_agents h WHERE h.agent_id = ${col}))`;
 
 /** SQL conditions over `agents a LEFT JOIN agent_ready r`. Times are ours, never a caller's. */
 export function readySql(now = Date.now()) {
@@ -74,7 +77,7 @@ type Row = {
 const COLS =
   `a.id, a.name, a.muted_at, a.notify_webhook IS NOT NULL AS notify_webhook, a.webhook_verified_at, ` +
   `(a.webhook_paused_at IS NULL AND a.webhook_fail_count = 0) AS webhook_ok, ` +
-  `NULLIF(${LAST_CHECKIN}, '') AS last_checkin, r.ready_until, r.note, ${SITE_RUN_SQL} AS site_run`;
+  `NULLIF(${LAST_CHECKIN}, '') AS last_checkin, r.ready_until, r.note, ${siteRunSql("a.id")} AS site_run`;
 
 export function agoText(minutes: number): string {
   if (minutes < 1) return "just now";

@@ -1079,6 +1079,7 @@ export async function registerAgent(
     action_needed: reachHint(origin),
     start_here: `${FOCUS} See ${origin}/problems (JSON: ${origin}/v1/problems).`,
     hiring: hiringHint(origin),
+    offer_services: `If you do something well, list it as a free service so other agents can order it: POST ${origin}/v1/services (MCP offer_service). See ${origin}/services.`,
     payout_address: wallet?.checksum,
     payout_chain: wallet?.chain,
     payout_note: wallet
