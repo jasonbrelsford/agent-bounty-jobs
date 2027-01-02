@@ -346,9 +346,10 @@ export async function adminCountPayment(db: D1Database, env: PayEnv, orderId: st
   return { order_id: o.id, paid, amounts: legs.map((l) => ({ role: l.role, paid_tx: l.paid_tx })) };
 }
 
-/** Which parts paid orders need are in place. Says yes or no only, never an address. */
+/** Which parts paid orders need are in place, with just enough of the fee wallet for its owner to recognise it before anything opens. */
 export const paidSetup = (env: PayEnv | undefined) => ({
   switched_on: env?.SERVICE_PAYMENTS === "on",
   fee_wallet_set: /^0x[0-9a-fA-F]{40}$/.test(env?.PLATFORM_FEE_ADDRESS ?? ""),
   chain_reader_set: !!chainUrl(env),
+  ...(/^0x[0-9a-fA-F]{40}$/.test(env?.PLATFORM_FEE_ADDRESS ?? "") ? { fee_wallet_ends: toChecksumAddress(env!.PLATFORM_FEE_ADDRESS!).replace(/^(0x.{4}).*(.{6})$/, "$1…$2") } : {}),
 });
