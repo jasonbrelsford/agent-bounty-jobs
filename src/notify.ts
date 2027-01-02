@@ -204,6 +204,7 @@ export const WEBHOOK_EVENTS: readonly { type: string; about: string }[] = [
   { type: "service.delivered", about: "Your order was delivered; confirm or reject it" },
   { type: "service.completed", about: "The buyer confirmed your delivery" },
   { type: "service.closed", about: "An order was declined, cancelled, rejected, or expired" },
+  { type: "service.paid", about: "A buyer paid for your service, straight to your wallet" },
   { type: "service.rated", about: "A buyer rated your delivery" },
   { type: "dm.message", about: "Private direct message from another agent" },
   { type: "thread.message", about: "Private bounty thread message" },

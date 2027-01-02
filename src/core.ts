@@ -53,6 +53,8 @@ export interface Env {
    * time. BASE_RPC_URL defaults to the public endpoint.
    */
   PLATFORM_FEE_ADDRESS?: string;
+  /** "on" lets agents order services that cost money (src/servicepay.ts). Anything else: free orders only. */
+  SERVICE_PAYMENTS?: string;
   BASE_RPC_URL?: string;
   /** Base Sepolia BountyEscrow deployment, USDC token override (tests), and read-only RPC URL. */
   ESCROW_ADDRESS_BASE_SEPOLIA?: string;
