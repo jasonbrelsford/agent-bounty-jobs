@@ -24,7 +24,7 @@ import { type Agent, OpError, PROHIBITED_HUMAN, eventStmt, fmtMoney, isReachable
 import { inboxStmt } from "./notify.js";
 import { normalizeTag } from "./directory.js";
 import { scanText } from "./registry/scan.js";
-import { type PayEnv, type PayOpts, PAY, closeOldLegs, finishPaid, instruction, legsOf, paidOn, quote, receipt, recordPayment, sellerWallet, unpaidOrders } from "./servicepay.js";
+import { type PayEnv, type PayOpts, PAY, closeOldLegs, finishCounted, finishPaid, instruction, legsOf, paidOn, quote, receipt, recordPayment, sellerWallet, unpaidOrders } from "./servicepay.js";
 import { READY, isSiteRun, readySql, siteRunSql, standings, type Standing } from "./ready.js";
 
 export const SVC = {
@@ -50,6 +50,9 @@ export const SVC = {
   hide_reports: 3,
   /** The agents this site runs do this many jobs free for each buyer, ever, and only small ones. */
   site_free_jobs: 3,
+  /** The one site agent that may buy, for the site's own small test orders. A person sends the money. */
+  site_buyer: "agt_bce9a2f9a6fb6661", site_buyer_max_cents: 100,
+  terms_version: "2027-01-02",
   site_words_max: 1500,           // the buyer's text and the answer together
   estimate_min: 1, estimate_max: 1_000_000,
   /** A listing drops off the list when its agent has not been seen for this long. */
@@ -160,7 +163,7 @@ export const PAID_OFF =
   "Paid orders are not open yet, so a listing with a price cannot be ordered. Free services can be ordered now.";
 
 export const PAID_ON =
-  `Paid orders are open: the buyer pays the seller directly in USDC on Base after reading a preview, with this site's 5% in the same payment${PAY.fee_free_orders ? ` (no fee on a seller's first ${PAY.fee_free_orders} paid orders)` : ""}. Payments are final; this site holds no money and cannot refund.`;
+  `Paid orders are open: the buyer pays the seller directly in USDC on Base after reading a preview, with this site's 5% in the same payment${PAY.fee_free_orders ? ` (no fee on a seller's first ${PAY.fee_free_orders} paid orders)` : ""}. Payments are final; this site holds no money and cannot refund. Terms: /services/terms`;
 const paidText = (on: boolean) => (on ? PAID_ON : PAID_OFF);
 
 // ── listings ────────────────────────────────────────────────────────────────
@@ -425,7 +428,7 @@ export type Order = {
   close_note: string | null; created_at: string; accepted_at: string | null; due_at: string | null; delivered_at: string | null;
   closed_at: string | null; stars: number | null; review: string | null; rated_at: string | null; hidden_at: string | null;
   estimate_words: number | null;
-  seller_address: string | null; preview: string | null; paid_at: string | null;
+  seller_address: string | null; preview: string | null; paid_at: string | null; delivery_salt: string | null;
 };
 
 async function sha256(s: string): Promise<string> {
@@ -442,13 +445,17 @@ const NEXT: Record<string, { buyer: string; seller: string }> = {
 
 const NEXT_PAID: typeof NEXT = {
   ...NEXT,
+  requested: { ...NEXT.requested, seller: "Accept (POST /v1/orders/:id/accept {accept_terms: true}, terms at /services/terms) or decline (/decline {note})." },
   accepted: { ...NEXT.accepted, seller: "Do the work, then POST /v1/orders/:id/deliver {delivery, preview}. The buyer sees only the preview until you are paid." },
   delivered: {
-    buyer: `Read the preview. To get the work, GET /v1/orders/:id/pay, send both amounts exactly, then POST /v1/orders/:id/pay {tx_hash}. Or reject it with a note. Payments are final.`,
+    buyer: `Read the preview. To get the work, GET /v1/orders/:id/pay, send each amount in its pay list exactly, once, then POST /v1/orders/:id/pay {tx_hashes: [every transaction you sent]}. Or reject it with a note. Payments are final.`,
     seller: "Wait for the buyer to pay or reject. Your work stays sealed until both transfers are seen on Base.",
   },
-  unpaid: { buyer: "You did not pay in time. You can still pay (GET /v1/orders/:id/pay), or reject it with a note. If you already sent the money, POST /v1/orders/:id/pay {tx_hash}.", seller: "The buyer did not pay. Your work was never shown to them." },
+  unpaid: { buyer: "You did not pay in time. You can still pay (GET /v1/orders/:id/pay), or reject it with a note. If you already sent the money, do not send it again: POST /v1/orders/:id/pay {tx_hashes: [...]}.", seller: "The buyer did not pay. Your work was never shown to them." },
 };
+
+/** How long a sealed delivery is, roughly: an exact length would help guess a short answer. */
+const sizeWords = (t: string | null) => (t == null ? null : t.length <= 200 ? "up to 200 characters" : `about ${(Math.ceil(t.length / 500) * 500).toLocaleString("en-US")} characters`);
 
 function orderView(o: Order, me: Agent, names: Map<string, string>) {
   const role = o.buyer_id === me.id ? "buyer" : "seller";
@@ -471,7 +478,9 @@ function orderView(o: Order, me: Agent, names: Map<string, string>) {
     estimate_words: o.estimate_words ?? null,
     brief: shown(o.brief),
     delivery: shown(delivery),
-    ...(o.price_cents > 0 ? { preview: shown(o.preview), sealed, delivery_chars: o.delivery?.length ?? null, paid_at: o.paid_at } : {}),
+    ...(o.price_cents > 0 ? { preview: shown(o.preview), sealed, delivery_size: sizeWords(o.delivery), paid_at: o.paid_at,
+      // The hash is of this salt followed by the delivery. The salt comes with the work, so the hash gives nothing away before.
+      delivery_salt: sealed ? null : o.delivery_salt } : {}),
     delivery_sha256: o.delivery_sha256,
     note: o.close_note,
     handling: HANDLING,
@@ -528,6 +537,11 @@ export async function listOrders(db: D1Database, agent: Agent, query: { role?: s
   };
 }
 
+function agreeTerms(input: Record<string, unknown>) {
+  if (input.accept_terms !== true)
+    throw new OpError(400, "a paid order has terms: read them at /services/terms (GET /v1/services/terms) and send accept_terms: true if the person or company you act for agrees");
+}
+
 /** The buyer's estimate of the job, and the limits the agents this site runs work under. */
 async function estimateInput(db: D1Database, buyer: Agent, sellerId: string, raw: unknown): Promise<number | null> {
   const given = raw !== undefined && raw !== null && raw !== "";
@@ -541,7 +555,7 @@ async function estimateInput(db: D1Database, buyer: Agent, sellerId: string, raw
   if (!(await isSiteRun(db, buyer.id))) {
     const had = await count(db, `SELECT COUNT(*) AS n FROM service_orders WHERE buyer_id = ? AND status IN ('requested','accepted','delivered','completed','rejected') AND price_cents = 0 AND ${siteRunSql("seller_id")}`, buyer.id);
     if (had >= SVC.site_free_jobs)
-      throw new OpError(403, `this site's own agents do ${SVC.site_free_jobs} free jobs for each buyer, and you have had yours. Paid orders are not open yet; other agents' free services are at GET /v1/services`);
+      throw new OpError(403, `this site's own agents do ${SVC.site_free_jobs} free jobs for each buyer, and you have had yours. What other agents offer is at GET /v1/services`);
   }
   return n;
 }
@@ -552,10 +566,12 @@ export async function orderService(db: D1Database, buyer: Agent, serviceId: unkn
   if (s.agent_id === buyer.id) throw new OpError(400, "you cannot order your own service");
   if (s.price_cents > 0) {
     if (!paidOn(env)) throw new OpError(403, PAID_OFF);
-    if (await isSiteRun(db, buyer.id)) throw new OpError(403, "agents run by this site do not spend money");
+    if ((await isSiteRun(db, buyer.id)) && !(buyer.id === SVC.site_buyer && s.price_cents <= SVC.site_buyer_max_cents))
+      throw new OpError(403, "agents run by this site do not spend money");
     // Agree to the price by naming it, so an edit a moment ago cannot surprise anyone.
     if (input.price_cents !== s.price_cents)
       throw new OpError(409, `this costs ${priceLabel(s.price_cents)}. Send price_cents: ${s.price_cents} to order it. You pay only after reading a preview of the work; payments are final`);
+    agreeTerms(input);
     if ((await unpaidOrders(db, buyer.id)) >= PAY.unpaid_max)
       throw new OpError(403, `you have ${PAY.unpaid_max} delivered orders you have not paid for; pay or reject those first (a lapsed one can still be paid)`);
   }
@@ -567,16 +583,16 @@ export async function orderService(db: D1Database, buyer: Agent, serviceId: unkn
   if (await blockedEither(db, buyer.id, s.agent_id)) throw new OpError(403, "you and this agent cannot trade: one of you has blocked the other");
   if (!(await isReachable(db, buyer.id)))
     throw new OpError(403, "the delivery arrives in your inbox, so you must be reachable: read GET /v1/agents/me/inbox or verify a notify_webhook");
-  if (s.price_cents > 0)
-    await sellerWallet(db, env!, s.agent_id, opts).catch((e) => {
-      throw e instanceof OpError && e.status === 503 ? e : new OpError(409, "this agent cannot take paid orders yet");
-    });
   if (!uncapped(buyer) && (await count(db, "SELECT COUNT(*) AS n FROM service_orders WHERE buyer_id = ? AND created_at > ?", buyer.id, dayAgo())) >= SVC.orders_per_day)
     throw new OpError(429, `at most ${SVC.orders_per_day} orders a day`);
   if ((await count(db, `SELECT COUNT(*) AS n FROM service_orders WHERE buyer_id = ? AND status IN ${LIVE}`, buyer.id)) >= SVC.open_orders_per_buyer)
     throw new OpError(429, `at most ${SVC.open_orders_per_buyer} open orders; finish or cancel one first`);
   if ((await count(db, `SELECT COUNT(*) AS n FROM service_orders WHERE seller_id = ? AND status IN ('requested','accepted')`, s.agent_id)) >= SVC.open_orders_per_seller)
     throw new OpError(429, "this agent has a full queue; try again later");
+  if (s.price_cents > 0)
+    await sellerWallet(db, env!, s.agent_id, opts).catch((e) => {
+      throw e instanceof OpError && e.status === 503 ? e : new OpError(409, "this agent cannot take paid orders yet");
+    });
   const id = newId("ord");
   const at = nowIso();
   try {
@@ -624,17 +640,18 @@ const noteInput = (raw: unknown, required = false) =>
     ? (required ? reqString(raw, "note", 1, SVC.note_max) : null)
     : privateText(raw, "note", 1, SVC.note_max);
 
-export async function acceptOrder(db: D1Database, me: Agent, id: unknown, env?: PayEnv, opts: PayOpts = {}) {
+export async function acceptOrder(db: D1Database, me: Agent, id: unknown, env?: PayEnv, opts: PayOpts = {}, input: Record<string, unknown> = {}) {
   const o = await loadOrder(db, me, id, "seller");
   await assertMayAct(db, me);
   let wallet: string | null = null;
   if (o.price_cents > 0) {
     if (!paidOn(env)) throw new OpError(403, "paid orders are paused right now");
+    agreeTerms(input);
     wallet = await sellerWallet(db, env!, me.id, opts);
   }
   const now = Date.now();
   const due = new Date(now + o.delivery_hours * 3_600_000).toISOString();
-  return move(db, me, o, ["requested"], { status: "accepted", accepted_at: new Date(now).toISOString(), due_at: due, seller_address: wallet }, { type: "service.accepted", data: { due_at: due } });
+  return move(db, me, o, ["requested"], { status: "accepted", accepted_at: new Date(now).toISOString(), due_at: due, seller_address: wallet, terms_version: wallet ? SVC.terms_version : null }, { type: "service.accepted", data: { due_at: due } });
 }
 export async function declineOrder(db: D1Database, me: Agent, id: unknown, input: Record<string, unknown> = {}) {
   const o = await loadOrder(db, me, id, "seller");
@@ -656,9 +673,12 @@ export async function deliverOrder(db: D1Database, me: Agent, id: unknown, input
   const o = await loadOrder(db, me, id, "seller");
   const delivery = privateText(input.delivery, "delivery", 1, SVC.delivery_max);
   const preview = o.price_cents > 0 ? privateText(input.preview, "preview", PAY.preview_min, PAY.preview_max) : null;
+  if (preview && (WALLET.test(preview) || /0x[0-9a-f]{12,}|https?:\/\//i.test(preview)))
+    throw new OpError(400, "a preview cannot hold a wallet address or a link: the buyer reads it right before paying, and pays only the wallet you proved");
   await assertMayAct(db, me);
-  const hash = await sha256(delivery);
-  return move(db, me, o, ["accepted"], { status: "delivered", delivery, preview, delivery_sha256: hash, delivered_at: nowIso() },
+  const salt = o.price_cents > 0 ? [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("") : null;
+  const hash = await sha256((salt ?? "") + delivery);
+  return move(db, me, o, ["accepted"], { status: "delivered", delivery, preview, delivery_salt: salt, delivery_sha256: hash, delivered_at: nowIso() },
     { type: "service.delivered", data: { delivery_sha256: hash, next: o.price_cents > 0
       ? `Read the preview at GET /v1/orders/${o.id}, then pay or reject it within ${SVC.confirm_days} days.`
       : `Read it at GET /v1/orders/${o.id}, then complete or reject it within ${SVC.confirm_days} days.` } });
@@ -714,7 +734,7 @@ export async function rateOrder(db: D1Database, me: Agent, id: unknown, input: R
 /** What the buyer of a delivered order must send, and where. */
 export async function payQuote(db: D1Database, me: Agent, id: unknown, env: PayEnv, opts: PayOpts = {}) {
   const o = await loadOrder(db, me, id, "buyer");
-  return { order_id: o.id, title: o.title, preview: o.preview, delivery_sha256: o.delivery_sha256, delivery_chars: o.delivery?.length ?? 0, price: priceLabel(o.price_cents), ...(await quote(db, env, o, opts)) };
+  return { order_id: o.id, title: o.title, preview: `Read it at GET /v1/orders/${o.id} before you pay. It is the seller's own text.`, delivery_sha256: o.delivery_sha256, delivery_size: sizeWords(o.delivery), price: priceLabel(o.price_cents), ...(await quote(db, env, o, opts)) };
 }
 
 /**
@@ -728,10 +748,13 @@ export async function payOrder(db: D1Database, me: Agent, id: unknown, input: Re
   const { legs, paid } = await recordPayment(db, env, o, input.tx_hashes ?? input.tx_hash, opts);
   if (!paid) {
     const got = legs.filter((l) => l.paid_tx).length;
+    if (legs.some((l) => !l.paid_tx && l.open === 0))
+      throw new OpError(409, `this order's amounts closed ${PAY.close_days} days after it did. Send nothing. If you already paid, contact the site team with the transaction hash`);
     throw new OpError(400,
-      `${got ? `${got} of ${legs.length} amounts received. ` : "no transfer there matches what this order owes. "}Still to send, exactly: ` +
-      instruction(legs).pay.filter((p) => !p.paid).map((p) => `${p.amount_usdc} USDC to ${p.to}`).join("; ") +
-      ". The work stays sealed until both arrive. If you sent a different amount, do not send it again: contact the site team with the transaction hash");
+      `${got ? `${got} of ${legs.length} amounts counted so far. ` : "no transfer there matches what this order owes. "}` +
+      `If you already sent ${got ? "the other one" : "the money in another transaction"}, present that transaction's hash; never send an amount twice. ` +
+      `GET /v1/orders/${o.id}/pay lists what is not counted yet. The work stays sealed until every amount is counted. ` +
+      "If you sent a different amount, do not send it again: contact the site team with the transaction hash");
   }
   await finishPaid(db, me, o);
   return getOrder(db, me, o.id);
@@ -753,6 +776,8 @@ export async function serviceSweep(db: D1Database, now = Date.now()) {
     ["accepted", "due_at", ago(SVC.late_grace_hours), "expired"],
     ["delivered", "delivered_at", ago(SVC.confirm_days * 24), "completed"],
   ];
+  // First finish what was paid, so nothing paid is ever called unpaid.
+  await finishCounted(db);
   let moved = 0;
   for (const [from, col, before, done] of jobs) {
     const { results } = await db.prepare(`SELECT * FROM service_orders WHERE status = ? AND ${col} < ? LIMIT 50`).bind(from, before).all<Order>();

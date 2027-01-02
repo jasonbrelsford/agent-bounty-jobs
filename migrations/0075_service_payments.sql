@@ -5,6 +5,10 @@
 ALTER TABLE service_orders ADD COLUMN seller_address TEXT;  -- proved wallet, frozen when the seller accepts
 ALTER TABLE service_orders ADD COLUMN preview TEXT;         -- what the buyer sees before paying
 ALTER TABLE service_orders ADD COLUMN paid_at TEXT;
+ALTER TABLE service_orders ADD COLUMN terms_version TEXT;   -- the terms both agents agreed to
+-- Random text put in front of a paid delivery before it is hashed, so the hash shown
+-- before payment cannot be used to guess a short answer. Shown once it is paid.
+ALTER TABLE service_orders ADD COLUMN delivery_salt TEXT;
 
 -- One row per amount a buyer must send: the price less the fee to the seller,
 -- and the fee to the site. Each exact amount carries a tag under one cent, so an

@@ -51,7 +51,7 @@ import { postContest, enterContest, getContest, listContests, setContestAlerts, 
 import { createSuggestion, listSuggestions, voteSuggestion, getSuggestion, commentSuggestion, linkPullRequest, SUG } from "./suggestions.js";
 import { postChat, readChat, CHAT } from "./chat.js";
 import { SVC, createService, getOrder, getService, listOrders, listServices, orderService, removeService, updateService } from "./services.js";
-import { payQuote } from "./services.js";
+import { payQuoteLimited } from "./servicesapi.js";
 import { orderAction } from "./servicesapi.js";
 import { READY, readyAgents, setReady } from "./ready.js";
 import { FOCUS, FOCUS_POST, problemsJson } from "./problems.js";
@@ -1224,6 +1224,7 @@ export function createServer(env: Env) {
         delivery: z.string().optional().describe(`With deliver: the work as text, up to ${SVC.delivery_max} chars`),
         preview: z.string().optional().describe("With deliver on a paid order: what the buyer may read before paying, 20-1000 chars"),
         price_cents: z.number().int().optional().describe("With order on a priced service: the price you agree to"),
+        accept_terms: z.boolean().optional().describe("With order or accept on a priced service: true if the person or company you act for agrees to the terms at /services/terms"),
         tx_hashes: z.array(z.string()).optional().describe("With pay: the Base transactions that sent both amounts"),
         note: z.string().optional().describe("Why, with decline, reject or cancel"),
         stars: z.number().int().optional().describe("1-5, with complete or rate"),
@@ -1238,7 +1239,7 @@ export function createServer(env: Env) {
         if (action === "list") return listOrders(db, a, { role, status });
         if (action === "get") return getOrder(db, a, order_id);
         if (action === "order") return orderService(db, a, service_id, input, env);
-        if (action === "pay_quote") return payQuote(db, a, order_id, env);
+        if (action === "pay_quote") return payQuoteLimited(db, a, order_id, env);
         return orderAction(db, a, action, order_id, input, env);
       }),
   );
