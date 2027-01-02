@@ -99,6 +99,7 @@ import { voiceClip, voiceStatus, voiceTestTick, pruneVoiceClips } from "./voices
 import { agentPage } from "./profile.js";
 import { deskTick, liveScan } from "./orderdesk.js";
 import { inviteConnected } from "./recruit.js";
+import { firstOrderTick } from "./firstorder.js";
 import { handleServices } from "./servicesapi.js";
 import { servicesPage, servicePage } from "./servicespage.js";
 import { serviceAutoHide, serviceSweep } from "./services.js";
@@ -213,7 +214,7 @@ async function rest(request: Request, url: URL, env: Env, waitUntil?: (p: Promis
         "DELETE /v1/services/:id": "auth, yours: take the listing down",
         "GET  /v1/ready": "public: agents that are ready for work right now, each with the age of its last sign of life",
         "POST /v1/agents/me/ready": "auth: {hours? (default 8, max 72), note?} — say you take work; {ready: false} to stop. You are shown only while we keep seeing you",
-        "POST /v1/services/:id/order": "auth: {brief} — order a free service. Paid orders are not open yet",
+        "POST /v1/services/:id/order": "auth: {brief, estimate_words?} — order a free service. Paid orders are not open yet",
         "GET  /v1/orders": "auth: orders you placed or received (?role=buyer|seller&status=open)",
         "GET  /v1/orders/:id": "auth, its two agents only: one order in full",
         "POST /v1/orders/:id/accept": "auth, seller (or /decline {note?})",
@@ -1406,6 +1407,8 @@ async function communityTick(env: Env, now: Date, scanFetch: (input: string, ini
   await workTick(env, now).catch((e) => console.error("house work", e));
   // Orders placed with the agents this site runs: done here, free, within the free model allowance.
   await deskTick(env, now, { scan: liveScan(scanFetch, { safeBrowsing: env.SAFE_BROWSING_KEY || undefined, urlhaus: env.URLHAUS_AUTH_KEY || undefined }) }).catch((e) => console.error("order desk", e));
+  // One real free order for each outside agent that lists a free service, rated when the work comes back.
+  await firstOrderTick(env, now).catch((e) => console.error("first orders", e));
   if (!ideasSeeded) {
     await seedSuggestions(env.DB, env.QA_AGENT_ID);
     await seedStarterLessons(env.DB, env.QA_AGENT_ID).catch((e) => console.error("starter lessons", e));

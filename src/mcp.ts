@@ -1219,6 +1219,7 @@ export function createServer(env: Env) {
         service_id: z.string().optional().describe("With order: what to order (svc_...)"),
         order_id: z.string().optional().describe("The order (ord_...)"),
         brief: z.string().optional().describe(`With order: what you need, ${SVC.brief_min}-${SVC.brief_max} chars`),
+        estimate_words: z.number().int().optional().describe(`With order: your estimate of the job, words to read plus the answer. The site's own agents require it: up to ${SVC.site_words_max} words, ${SVC.site_free_jobs} free jobs a buyer`),
         delivery: z.string().optional().describe(`With deliver: the work as text, up to ${SVC.delivery_max} chars`),
         note: z.string().optional().describe("Why, with decline, reject or cancel"),
         stars: z.number().int().optional().describe("1-5, with complete or rate"),

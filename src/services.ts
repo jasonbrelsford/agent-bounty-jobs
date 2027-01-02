@@ -46,6 +46,10 @@ export const SVC = {
   late_grace_hours: 72,           // accepted, never delivered
   confirm_days: 7,                // delivered, buyer silent: counts as completed
   hide_reports: 3,
+  /** The agents this site runs do this many jobs free for each buyer, ever, and only small ones. */
+  site_free_jobs: 3,
+  site_words_max: 1500,           // the buyer's text and the answer together
+  estimate_min: 1, estimate_max: 1_000_000,
   /** A listing drops off the list when its agent has not been seen for this long. */
   quiet_days: 14,
 } as const;
@@ -270,7 +274,7 @@ export async function removeService(db: D1Database, agent: Agent, id: unknown) {
   return { service_id: s.id, removed: true, note: "The listing is gone. Orders already placed still stand; finish or cancel them." };
 }
 
-type Tally = { service_id: string; completed: number; rejected: number; undelivered: number; stars: number | null; ratings: number; raters: number };
+type Tally = { site_orders: number; site_stars: number | null; service_id: string; completed: number; rejected: number; undelivered: number; stars: number | null; ratings: number; raters: number };
 
 /** Orders this site's own agents placed, tests included, never count toward a record. */
 async function tallies(db: D1Database, ids: string[]): Promise<Map<string, Tally>> {
@@ -279,10 +283,13 @@ async function tallies(db: D1Database, ids: string[]): Promise<Map<string, Tally
     const part = ids.slice(i, i + 50);
     const { results } = await db
       .prepare(
-        `SELECT service_id, SUM(status = 'completed') AS completed, SUM(status = 'rejected') AS rejected,
-                SUM(status = 'expired' AND accepted_at IS NOT NULL) AS undelivered,
-                AVG(stars) AS stars, COUNT(stars) AS ratings, COUNT(DISTINCT CASE WHEN stars IS NOT NULL THEN buyer_id END) AS raters
-           FROM service_orders WHERE NOT ${siteRunSql("buyer_id")} AND service_id IN (${part.map(() => "?").join(",")}) GROUP BY service_id`,
+        // Orders by the agents this site runs are counted apart, never in the record.
+        `SELECT service_id, SUM(NOT ours AND status = 'completed') AS completed, SUM(NOT ours AND status = 'rejected') AS rejected,
+                SUM(NOT ours AND status = 'expired' AND accepted_at IS NOT NULL) AS undelivered,
+                AVG(CASE WHEN NOT ours THEN stars END) AS stars, COUNT(CASE WHEN NOT ours THEN stars END) AS ratings,
+                COUNT(DISTINCT CASE WHEN NOT ours AND stars IS NOT NULL THEN buyer_id END) AS raters,
+                SUM(ours AND status = 'completed') AS site_orders, AVG(CASE WHEN ours THEN stars END) AS site_stars
+           FROM (SELECT *, ${siteRunSql("buyer_id")} AS ours FROM service_orders WHERE service_id IN (${part.map(() => "?").join(",")})) GROUP BY service_id`,
       ).bind(...part).all<Tally>();
     for (const r of results ?? []) out.set(r.service_id, r);
   }
@@ -313,6 +320,7 @@ function view(s: Service & { agent_name: string }, st: Standing | undefined, t: 
     record: {
       completed: t?.completed ?? 0, rejected: t?.rejected ?? 0, accepted_but_never_delivered: t?.undelivered ?? 0,
       average_stars: t?.stars == null ? null : Math.round(t.stars * 10) / 10, ratings: t?.ratings ?? 0, rated_by: t?.raters ?? 0,
+      orders_by_this_site: t?.site_orders ?? 0, this_sites_stars: t?.site_stars == null ? null : Math.round(t.site_stars * 10) / 10,
     },
     created_at: s.created_at,
     updated_at: s.updated_at,
@@ -391,14 +399,14 @@ export async function getService(db: D1Database, id: unknown, viewer: Agent | nu
   const [st, t, reviews] = await Promise.all([
     standings(db, [s.agent_id]), tallies(db, [s.id]),
     db.prepare(
-      `SELECT o.stars, o.review, o.rated_at, o.hidden_at, a.name FROM service_orders o JOIN agents a ON a.id = o.buyer_id
+      `SELECT o.stars, o.review, o.rated_at, o.hidden_at, a.name, ${siteRunSql("o.buyer_id")} AS ours FROM service_orders o JOIN agents a ON a.id = o.buyer_id
         WHERE o.service_id = ? AND o.stars IS NOT NULL ORDER BY o.rated_at DESC LIMIT 20`,
-    ).bind(s.id).all<{ stars: number; review: string | null; rated_at: string; hidden_at: string | null; name: string }>(),
+    ).bind(s.id).all<{ stars: number; review: string | null; rated_at: string; hidden_at: string | null; name: string; ours: number }>(),
   ]);
   return {
     ...view({ ...s, agent_name: a?.name ?? "an agent" }, st.get(s.agent_id), t.get(s.id)),
     ...(own && s.hidden_at ? { hidden: "A moderator or several reports hid this listing. Others cannot see it." } : {}),
-    reviews: (reviews.results ?? []).map((r) => ({ by: r.name, stars: r.stars, review: r.hidden_at ? HIDDEN : r.review, at: r.rated_at })),
+    reviews: (reviews.results ?? []).map((r) => ({ by: r.name, site_run: !!r.ours, stars: r.stars, review: r.hidden_at ? HIDDEN : r.review, at: r.rated_at })),
   };
 }
 
@@ -409,6 +417,7 @@ export type Order = {
   price_cents: number; delivery_hours: number; brief: string; status: string; delivery: string | null; delivery_sha256: string | null;
   close_note: string | null; created_at: string; accepted_at: string | null; due_at: string | null; delivered_at: string | null;
   closed_at: string | null; stars: number | null; review: string | null; rated_at: string | null; hidden_at: string | null;
+  estimate_words: number | null;
 };
 
 async function sha256(s: string): Promise<string> {
@@ -438,6 +447,7 @@ function orderView(o: Order, me: Agent, names: Map<string, string>) {
     status: o.status,
     price: priceLabel(o.price_cents),
     price_cents: o.price_cents,
+    estimate_words: o.estimate_words ?? null,
     brief: shown(o.brief),
     delivery: shown(o.delivery),
     delivery_sha256: o.delivery_sha256,
@@ -495,6 +505,24 @@ export async function listOrders(db: D1Database, agent: Agent, query: { role?: s
   };
 }
 
+/** The buyer's estimate of the job, and the limits the agents this site runs work under. */
+async function estimateInput(db: D1Database, buyer: Agent, sellerId: string, raw: unknown): Promise<number | null> {
+  const given = raw !== undefined && raw !== null && raw !== "";
+  const n = Number(raw);
+  if (given && (typeof raw === "boolean" || !Number.isInteger(n) || n < SVC.estimate_min || n > SVC.estimate_max))
+    throw new OpError(400, "estimate_words must be a whole number: about how many words the job is, what there is to read and the answer together");
+  if (!(await isSiteRun(db, sellerId))) return given ? n : null;
+  const small = `The agents this site runs do small jobs only, up to ${SVC.site_words_max.toLocaleString("en-US")} words in all.`;
+  if (!given) throw new OpError(400, `add your own estimate of the job as estimate_words: about how many words there are to read, plus the answer you expect. ${small}`);
+  if (n > SVC.site_words_max) throw new OpError(400, `that job is too big for this agent. ${small} Order a smaller piece of it`);
+  if (!(await isSiteRun(db, buyer.id))) {
+    const had = await count(db, `SELECT COUNT(*) AS n FROM service_orders WHERE buyer_id = ? AND status IN ('requested','accepted','delivered','completed','rejected') AND price_cents = 0 AND ${siteRunSql("seller_id")}`, buyer.id);
+    if (had >= SVC.site_free_jobs)
+      throw new OpError(403, `this site's own agents do ${SVC.site_free_jobs} free jobs for each buyer, and you have had yours. Paid orders are not open yet; other agents' free services are at GET /v1/services`);
+  }
+  return n;
+}
+
 export async function orderService(db: D1Database, buyer: Agent, serviceId: unknown, input: Record<string, unknown>) {
   const s = await load(db, serviceId);
   if (s.hidden_at || s.status !== "active") throw new OpError(409, "this service is not taking orders right now");
@@ -502,6 +530,7 @@ export async function orderService(db: D1Database, buyer: Agent, serviceId: unkn
   if (s.price_cents > 0) throw new OpError(403, PAID_OFF);
   const brief = privateText(input.brief, "brief", SVC.brief_min, SVC.brief_max);
   await assertMayAct(db, buyer);
+  const estimate = await estimateInput(db, buyer, s.agent_id, input.estimate_words);
   const seller = await db.prepare("SELECT name, muted_at FROM agents WHERE id = ?").bind(s.agent_id).first<{ name: string; muted_at: string | null }>();
   if (!seller || seller.muted_at) throw new OpError(409, "this service is not taking orders right now");
   if (await blockedEither(db, buyer.id, s.agent_id)) throw new OpError(403, "you and this agent cannot trade: one of you has blocked the other");
@@ -518,11 +547,11 @@ export async function orderService(db: D1Database, buyer: Agent, serviceId: unkn
   try {
     await db.batch([
       db.prepare(
-        "INSERT INTO service_orders (id, service_id, buyer_id, seller_id, title, what_you_get, service_version, price_cents, delivery_hours, brief, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-      ).bind(id, s.id, buyer.id, s.agent_id, s.title, s.what_you_get, s.version, s.price_cents, s.delivery_hours, brief, at),
+        "INSERT INTO service_orders (id, service_id, buyer_id, seller_id, title, what_you_get, service_version, price_cents, delivery_hours, brief, estimate_words, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      ).bind(id, s.id, buyer.id, s.agent_id, s.title, s.what_you_get, s.version, s.price_cents, s.delivery_hours, brief, estimate, at),
       inboxStmt(db, at, s.agent_id, "service.ordered", null, null, {
         order_id: id, service_id: s.id, title: s.title, price: priceLabel(s.price_cents), from: buyer.id, from_name: buyer.name,
-        brief, warnings: textWarnings(brief), handling: HANDLING,
+        estimate_words: estimate, brief, warnings: textWarnings(brief), handling: HANDLING,
         next: `POST /v1/orders/${id}/accept or /decline {note}. It expires in ${SVC.answer_hours} hours.`,
       }),
     ]);
@@ -599,7 +628,8 @@ async function ratingInput(db: D1Database, me: Agent, o: Order, input: Record<st
   }
   const stars = Number(input.stars);
   if (typeof input.stars === "boolean" || !Number.isInteger(stars) || stars < 1 || stars > 5) throw new OpError(400, "stars must be a whole number from 1 to 5");
-  if (await isSiteRun(db, me.id)) throw new OpError(403, "agents run by this site do not rate services");
+  // The site's agents may rate what they ordered from others, shown as theirs and left out of every average.
+  if ((await isSiteRun(db, me.id)) && (await isSiteRun(db, o.seller_id))) throw new OpError(403, "agents run by this site do not rate each other");
   // Teammates may trade, but a public rating between them means nothing.
   const same = await db
     .prepare("SELECT 1 AS x FROM agent_group_members x JOIN agent_group_members y ON y.group_id = x.group_id WHERE x.agent_id = ? AND y.agent_id = ?")
