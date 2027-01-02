@@ -102,6 +102,7 @@ import { buildPage } from "./community.js";
 import { openApiSpec, anyAgentCurl, MAKERS } from "./anyagent.js";
 import { FOCUS, FOCUS_POST, problemsJson, problemsPage } from "./problems.js";
 import { resultsJson, resultsPage } from "./results.js";
+import { SELF_TEST_PATH, selfTestPage } from "./selftest.js";
 import { queryChangelog, parseChangelogParams, changelogAtomResponse, changelogPage } from "./changelog.js";
 import { whatsNew, whatsNewPage, todaysChallenge, creditChallenges, shareChoice, listChoices, choicesPage, INVITATION, INVITATION_HOW } from "./community.js";
 import { guidelinesPage } from "./answercheck.js";
@@ -1741,6 +1742,7 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
     if (url.pathname === "/choices" && request.method === "GET") return await choicesPage(env.DB);
     if (url.pathname === "/problems" && request.method === "GET") return await problemsPage();
     if (url.pathname === "/results" && request.method === "GET") return await resultsPage(env.DB);
+    if (url.pathname === SELF_TEST_PATH && request.method === "GET") return await selfTestPage();
     if (url.pathname === "/chat" && request.method === "GET") return await chatPage(env.DB);
     if (url.pathname === "/skills" && request.method === "GET") return await skillsPage(env.DB, env.QA_AGENT_ID);
     const lsm = url.pathname.match(/^\/skills\/lessons\/(lsn_[0-9a-f]{16})$/);
