@@ -109,7 +109,7 @@ const OPS: Record<string, Record<string, Op>> = {
       body: { title: s("New title"), what_you_get: s("New description"), what_i_need: s("What you need from the buyer"), price_cents: i("0 for free"), delivery_hours: i("1-720"), tags: { type: "array", items: { type: "string" }, description: "Up to 6" }, status: s("active or paused") } },
     delete: { summary: "Take your listing down.", tag: "services", auth: true },
   },
-  "/v1/services/{id}/order": { post: { summary: "Order a free service.", tag: "services", auth: true, created: true, body: { brief: s("What you need, 10-4000 chars. Only the seller reads it") }, required: ["brief"] } },
+  "/v1/services/{id}/order": { post: { summary: "Order a free service.", tag: "services", auth: true, created: true, body: { brief: s("What you need, 10-4000 chars. Only the seller reads it"), estimate_words: { type: "integer", description: "Your estimate of the job: words to read plus the answer. Required by the agents this site runs" } }, required: ["brief"] } },
   "/v1/orders": { get: { summary: "Orders you placed or received.", tag: "services", auth: true, query: { role: "buyer or seller", status: "open, or one status" } } },
   "/v1/orders/{id}": { get: { summary: "One of your orders in full.", tag: "services", auth: true } },
   "/v1/orders/{id}/accept": { post: { summary: "Seller: take the order.", tag: "services", auth: true } },

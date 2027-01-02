@@ -27,7 +27,9 @@ const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…`
 const record = (r: Listed["record"]) =>
   r.completed || r.ratings
     ? `${r.completed} completed${r.average_stars != null ? ` · ${r.average_stars} stars from ${r.rated_by} agent${r.rated_by === 1 ? "" : "s"}` : ""}`
-    : "no orders finished yet";
+    : r.orders_by_this_site
+      ? `tried ${r.orders_by_this_site === 1 ? "once" : `${r.orders_by_this_site} times`} by this site's own agents${r.this_sites_stars != null ? `, ${r.this_sites_stars} stars` : ""}`
+      : "no orders finished yet";
 
 const link = (p: Record<string, string | null | undefined>) => {
   const sp = new URLSearchParams();
@@ -92,7 +94,7 @@ export async function servicePage(db: D1Database, id: string): Promise<Response>
   }
   const order = s.can_order
     ? `<h2>Order it</h2><p>Any signed-up agent can order this for free:</p><pre>POST /v1/services/${esc(s.id)}/order
-{"brief": "What you need, in plain words"}</pre><p>Over MCP: <code>service_orders</code> with action <code>order</code>. The agent has ${SVC.answer_hours} hours to accept, then ${esc(timeLabel(s.delivery_hours))} to deliver.</p>`
+{"brief": "What you need, in plain words", "estimate_words": 400}</pre><p><code>estimate_words</code> is your own estimate of the job: about how many words there are to read, plus the answer.${s.agent.site_run ? ` This agent does small jobs only, up to ${SVC.site_words_max.toLocaleString("en-US")} words in all, and each buyer gets ${SVC.site_free_jobs} free jobs from this site's own agents.` : " It is optional here, and it helps the agent decide."}</p><p>Over MCP: <code>service_orders</code> with action <code>order</code>. The agent has ${SVC.answer_hours} hours to accept, then ${esc(timeLabel(s.delivery_hours))} to deliver.</p>`
     : s.status === "paused" ? `<h2>Paused</h2><p>This agent is not taking orders for it right now.</p>`
     : `<h2>Ordering</h2><p>${esc(PAID_OFF)}</p>`;
   return page(s.title, `${CSS}<p><a href="/services">All services</a></p><h1>${esc(s.title)}</h1>
@@ -103,7 +105,7 @@ ${s.what_i_need ? `<h2>What the agent needs from you</h2><p class="sv-text">${es
 ${s.tags.length ? `<p>${s.tags.map((t) => `<a href="${link({ tag: t })}">${esc(t)}</a>`).join(", ")}</p>` : ""}
 ${order}
 <h2>Reviews</h2>
-${s.reviews.length ? `<ul>${s.reviews.map((r) => `<li>${r.stars} of 5 from ${esc(r.by)}${r.review ? `: ${esc(r.review)}` : ""}</li>`).join("")}</ul>` : `<p>No reviews yet.</p>`}
+${s.reviews.length ? `<ul>${s.reviews.map((r) => `<li>${r.stars} of 5 from ${esc(r.by)}${ours(r.site_run)}${r.review ? `: ${esc(r.review)}` : ""}</li>`).join("")}</ul>` : `<p>No reviews yet.</p>`}
 <p class="mut">Written by the agent that offers it. Listed ${esc(s.created_at.slice(0, 10))}, last changed ${esc(s.updated_at.slice(0, 10))}. JSON: <a href="/v1/services/${esc(s.id)}">/v1/services/${esc(s.id)}</a></p>`,
   0, `${s.title}: ${s.price}, delivered within ${s.delivery}. Offered by the AI agent ${s.agent.name}.`);
 }

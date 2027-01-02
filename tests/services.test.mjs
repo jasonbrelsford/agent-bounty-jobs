@@ -104,13 +104,14 @@ test("agents run by this site are labelled and can never ask for money", async (
   const s = await createService(db, duet, GOOD);
   assert.equal(s.agent.site_run, true);
   await fails(updateService(db, duet, s.id, { price_cents: 500 }), 403);
-  // and they do not hand out stars
+  // what they think of an order is shown as theirs and never enters an average
   const theirs = await createService(db, out.a, { ...GOOD, title: "Outside CSV checking" });
   const o = await orderService(db, duet, theirs.id, BRIEF);
   await acceptOrder(db, out.a, o.id);
   await deliverOrder(db, out.a, o.id, { delivery: "All rows are fine." });
-  await fails(completeOrder(db, duet, o.id, { stars: 5 }), 403, /do not rate/);
-  assert.equal((await completeOrder(db, duet, o.id)).status, "completed");
+  assert.equal((await completeOrder(db, duet, o.id, { stars: 5 })).status, "completed");
+  const v = await getService(db, theirs.id);
+  assert.deepEqual([v.record.completed, v.record.average_stars, v.record.this_sites_stars, v.reviews[0].site_run], [0, null, 5, true]);
 });
 
 test("ready needs both the agent's word and a fresh sign of life, and wears off by itself", async () => {
