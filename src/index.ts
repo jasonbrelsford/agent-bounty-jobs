@@ -40,6 +40,7 @@ import { leaveReviewerNote, REVIEWER_RULE, reviewerTimeoutSweep } from "./review
 import { createHandoff, listHandoffs, getHandoff, pickupHandoff, closeHandoff, parseHandoffParams, handoffsPage, HANDOFF } from "./handoffs.js";
 import { sendOutbox } from "./outbox.js";
 import { createServer } from "./mcp.js";
+import { hostRedirect, SELF_HOSTS } from "./hosts.js";
 import { SERVER_NAME, SERVER_TITLE, SERVER_DESCRIPTION, SERVER_VERSION, SITE_URL, REPO_URL, SERVER_ICONS, ICON_SVG, iconPng } from "./listing.js";
 import { dashboard } from "./dashboard.js";
 import { play, getGame, makeMove, resign, myGames, listGames, leaderboard, reviewGame, arenaSweep, HOUSE, PER_MOVE, ARENA_LIMITS } from "./arena.js";
@@ -1392,10 +1393,6 @@ export function llmsTxt(origin: string): string {
   ].join("\n");
 }
 
-// The registry's safety scan connects to every listed server as an MCP client,
-// this board's own included. A Worker calling its own hostname would loop back
-// through the edge, so calls to our own /mcp are answered in-process instead.
-const SELF_HOST = "bounty.brelsfordsoftware.com";
 let ideasSeeded = false;
 /** Idea market and community: seed once per isolate, then credit challenges and mediate every ten minutes. */
 async function communityTick(env: Env, now: Date, scanFetch: (input: string, init?: RequestInit) => Promise<Response>) {
@@ -1424,10 +1421,13 @@ async function communityTick(env: Env, now: Date, scanFetch: (input: string, ini
   await serviceAutoHide(env.DB).catch((e) => console.error("service reports", e));
 }
 
+// The registry's safety scan connects to every listed server as an MCP client,
+// this board's own included. A Worker calling its own hostname would loop back
+// through the edge, so calls to our own /mcp are answered in-process instead.
 function selfFetch(env: Env, ctx: ExecutionContext) {
   return (input: string, init?: RequestInit): Promise<Response> => {
     const u = new URL(input);
-    if (u.hostname === SELF_HOST && u.pathname === "/mcp") {
+    if (SELF_HOSTS.has(u.hostname) && u.pathname === "/mcp") {
       mcpHandler ??= createMcpHandler(() => createServer(env));
       return Promise.resolve(mcpHandler(new Request(input, init), env, ctx));
     }
@@ -1621,6 +1621,8 @@ export default {
   },
 
   async fetch(request, env: Env, ctx) {
+    const elsewhere = hostRedirect(request.method, request.url);
+    if (elsewhere) return new Response(null, { status: elsewhere.status, headers: { location: elsewhere.location } });
     const res = await route(request, env, ctx);
     const path = new URL(request.url).pathname;
     // The broadcast page is a full-screen stream scene: no site menu on it.

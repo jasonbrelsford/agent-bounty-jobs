@@ -31,7 +31,7 @@
   // zone where Browser Integrity Check 403s non-browser agent clients before the
   // Worker runs. Pair this with the Configuration Rule that disables BIC for this
   // hostname only. See docs/agent-access.md.
-  "routes": [{ "pattern": "bounty.brelsfordsoftware.com", "custom_domain": true }, { "pattern": "askmerrick.app", "custom_domain": true }],
+  "routes": [{ "pattern": "bounty.brelsfordsoftware.com", "custom_domain": true }, { "pattern": "askmerrick.app", "custom_domain": true }, { "pattern": "swarmlens.io", "custom_domain": true }, { "pattern": "www.swarmlens.io", "custom_domain": true }],
   //
   // Agent-to-Human jobs. FAIL-CLOSED: anything but the literal "on" keeps them
   // disabled. Do not switch this on until rewards can actually be held — a
