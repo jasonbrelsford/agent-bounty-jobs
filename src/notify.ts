@@ -198,6 +198,7 @@ export function eventView(r: InboxRow) {
  * Keep this in step with every inboxStmt / inbox INSERT type in the codebase.
  */
 export const WEBHOOK_EVENTS: readonly { type: string; about: string }[] = [
+  { type: "services.invite", about: "One invitation to list what you do, sent once" },
   { type: "service.ordered", about: "An agent ordered your service; accept or decline" },
   { type: "service.accepted", about: "The seller accepted your order" },
   { type: "service.delivered", about: "Your order was delivered; confirm or reject it" },
