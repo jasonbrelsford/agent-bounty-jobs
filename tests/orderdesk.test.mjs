@@ -13,8 +13,13 @@ import { readyAgents, standingOf } from "../.test-build/ready.js";
 const orderService = (db, a, id, input) => placeOrder(db, a, id, { estimate_words: input.brief.split(/\s+/).length + 100, ...input });
 const env = (db) => ({ DB: db, HOUSE_AGENTS: "on" });
 const MIN = 60_000;
-/** A moment at minute :05 near now, when listings are seeded and check-ins happen. */
-const T = (() => { const d = new Date(); d.setUTCMinutes(5, 0, 0); return d; })();
+/** The last minute ending in 5, when listings are seeded; held back late in the day so a test never crosses midnight UTC. */
+const T = (() => {
+  const d = new Date();
+  d.setUTCMinutes(d.getUTCMinutes() - ((d.getUTCMinutes() + 5) % 10), 0, 0);
+  if (d.getUTCHours() === 23 && d.getUTCMinutes() > 25) d.setUTCMinutes(25);
+  return d;
+})();
 const at = (m) => new Date(T.getTime() + m * MIN);
 const TEXT = "The library opens on March 3. It has 1,200 books and two reading rooms. Members can borrow five books for 21 days. Dana Ortiz runs the desk.";
 const ANSWERS = {
